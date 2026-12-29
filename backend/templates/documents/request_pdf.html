@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ document_number }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 16mm 14mm 18mm 14mm;
+      @bottom-left {
+        content: "eUprawnienia – KP PSP Oświęcim | {{ document_number }}";
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Strona " counter(page) " z " counter(pages);
+        font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+    }
+    body {
+      font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+      font-size: 8.8pt;
+      color: #0f172a;
+      line-height: 1.4;
+      margin: 0;
+    }
+    .header {
+      border-bottom: 3px solid #b91c1c;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      display: table;
+      width: 100%;
+    }
+    .header-left {
+      display: table-cell;
+      vertical-align: top;
+      width: 74%;
+    }
+    .header-right {
+      display: table-cell;
+      vertical-align: top;
+      text-align: right;
+      width: 26%;
+    }
+    .org-title {
+      font-size: 11pt;
+      font-weight: bold;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .org-sub {
+      font-size: 8.5pt;
+      color: #b91c1c;
+      font-weight: bold;
+      margin-top: 2px;
+    }
+    .doc-title {
+      font-size: 13pt;
+      font-weight: bold;
+      margin-top: 10px;
+      color: #0f172a;
+    }
+    .meta-badge {
+      font-size: 7.5pt;
+      color: #334155;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      padding: 4px 7px;
+      border-radius: 3px;
+      display: inline-block;
+      margin-top: 4px;
+    }
+    .qr-box img {
+      width: 82px;
+      height: 82px;
+      border: 1px solid #cbd5e1;
+      padding: 2px;
+    }
+    .qr-caption {
+      font-size: 6.5pt;
+      color: #475569;
+      margin-top: 2px;
+    }
+    h2 {
+      font-size: 9.8pt;
+      color: #0f2744;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 3px;
+      margin: 14px 0 6px 0;
+      text-transform: uppercase;
+    }
+    table.info {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 8px;
+    }
+    table.info td {
+      padding: 4px 6px;
+      border: 1px solid #e2e8f0;
+      vertical-align: top;
+      font-size: 8.4pt;
+    }
+    table.info td.label {
+      width: 26%;
+      background: #f8fafc;
+      font-weight: bold;
+      color: #334155;
+    }
+    table.items {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+    }
+    table.items th {
+      background: #0f2744;
+      color: #ffffff;
+      font-size: 7.6pt;
+      text-align: left;
+      padding: 5px 6px;
+      border: 1px solid #0f2744;
+    }
+    table.items td {
+      font-size: 7.8pt;
+      padding: 5px 6px;
+      border: 1px solid #cbd5e1;
+      vertical-align: top;
+    }
+    table.items tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+    .notice {
+      margin-top: 14px;
+      padding: 8px 10px;
+      background: #fef2f2;
+      border-left: 3px solid #b91c1c;
+      font-size: 7.5pt;
+      color: #7f1d1d;
+    }
+    .hash-box {
+      margin-top: 10px;
+      padding: 6px 8px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      font-size: 7pt;
+      color: #334155;
+      word-break: break-all;
+    }
+    .status-pill {
+      font-weight: bold;
+      color: #0f2744;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-left">
+      <div class="org-title">Komenda Powiatowa Państwowej Straży Pożarnej w Oświęcimiu</div>
+      <div class="org-sub">System eUprawnienia – Elektroniczna Ewidencja i Obieg Wniosków</div>
+      <div class="doc-title">Karta obiegu wniosku: {{ req.request_number }}</div>
+      <div class="meta-badge">Dokument: {{ document_number }} | Wersja wniosku: v{{ version_number }} | Status: {{ req.get_aggregate_status_display }}</div>
+    </div>
+    <div class="header-right">
+      <div class="qr-box">
+        <img src="data:image/png;base64,{{ qr_base64 }}" alt="Kod QR weryfikacji" />
+        <div class="qr-caption">Weryfikacja w aplikacji<br/>(wymaga logowania)</div>
+      </div>
+    </div>
+  </div>
+
+  <h2>1. Dane podstawowe wniosku</h2>
+  <table class="info">
+    <tr>
+      <td class="label">Numer wniosku</td>
+      <td>{{ req.request_number }}</td>
+      <td class="label">Data utworzenia</td>
+      <td>{{ req.created_at|date:"Y-m-d H:i" }}</td>
+    </tr>
+    <tr>
+      <td class="label">Typ operacji</td>
+      <td>{{ req.get_request_type_display }}</td>
+      <td class="label">Data zakończenia</td>
+      <td>{% if req.completed_at %}{{ req.completed_at|date:"Y-m-d H:i" }}{% else %}—{% endif %}</td>
+    </tr>
+    <tr>
+      <td class="label">Wnioskodawca</td>
+      <td>{{ req.requester.get_full_display_name }}</td>
+      <td class="label">Osoba objęta wnioskiem</td>
+      <td>{{ req.subject_user.get_full_display_name }}</td>
+    </tr>
+    <tr>
+      <td class="label">Komórka organizacyjna</td>
+      <td>{{ req.org_unit.name }} ({{ req.org_unit.short_name }})</td>
+      <td class="label">Stanowisko</td>
+      <td>{{ req.subject_position|default:"—" }}</td>
+    </tr>
+    <tr>
+      <td class="label">Uzasadnienie</td>
+      <td colspan="3">{{ req.justification|default:"—" }}</td>
+    </tr>
+  </table>
+
+  <h2>2. Zestawienie pozycji, decyzji i realizacji</h2>
+  <table class="items">
+    <thead>
+      <tr>
+        <th style="width: 18%;">System</th>
+        <th style="width: 18%;">Rola / zakres</th>
+        <th style="width: 12%;">Operacja</th>
+        <th style="width: 14%;">Status</th>
+        <th style="width: 19%;">Zatwierdzenie</th>
+        <th style="width: 19%;">Realizacja</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td><strong>{{ item.system.name }}</strong><br/><span>{{ item.system.code }}</span></td>
+        <td>{{ item.system_role.name }}{% if item.valid_until %}<br/><span>do: {{ item.valid_until|date:"Y-m-d" }}</span>{% endif %}</td>
+        <td>{{ item.get_operation_type_display }}</td>
+        <td class="status-pill">{{ item.get_status_display }}</td>
+        <td>
+          {% if item.approver %}
+            {{ item.approver.get_full_display_name }}<br/>
+            {% if item.approved_at %}{{ item.approved_at|date:"Y-m-d H:i" }}{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td>
+          {% if item.assigned_admin %}
+            {{ item.assigned_admin.get_full_display_name }}<br/>
+            {% if item.fulfilled_at %}{{ item.fulfilled_at|date:"Y-m-d H:i" }}{% endif %}
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>3. Historia decyzji właścicieli systemów</h2>
+  <table class="items">
+    <thead>
+      <tr>
+        <th style="width: 15%;">Data i czas</th>
+        <th style="width: 20%;">System / pozycja</th>
+        <th style="width: 20%;">Osoba decyzyjna</th>
+        <th style="width: 14%;">Decyzja</th>
+        <th style="width: 31%;">Uzasadnienie / uwagi</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for dec in decisions %}
+      <tr>
+        <td>{{ dec.created_at|date:"Y-m-d H:i" }}</td>
+        <td>{{ dec.request_item.system.name }}</td>
+        <td>{{ dec.actor_name }}<br/><span>({{ dec.actor_role }})</span></td>
+        <td>{{ dec.get_decision_display }}</td>
+        <td>{{ dec.justification|default:"—" }}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="5">Brak zarejestrowanych decyzji.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="hash-box">
+    <strong>Identyfikator weryfikacyjny (token QR):</strong> {{ verification_token }}<br/>
+    <strong>Data wygenerowania PDF:</strong> {{ generated_at|date:"Y-m-d H:i:s" }}<br/>
+    <strong>Suma kontrolna dokumentu (SHA-256):</strong> obliczana po zapisie pliku w magazynie dokumentów aplikacji eUprawnienia.
+  </div>
+
+  <div class="notice">
+    <strong>Informacja formalna:</strong> Niniejszy dokument potwierdza elektroniczny obieg wniosku wewnątrz aplikacji eUprawnienia w KP PSP Oświęcim. Dokument nie jest opatrzony kwalifikowanym podpisem elektronicznym. Kod QR nie zawiera danych osobowych i służy wyłącznie do uwierzytelnionej weryfikacji integralności dokumentu w systemie.
+  </div>
+</body>
+</html>
