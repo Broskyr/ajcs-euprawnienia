@@ -498,7 +498,7 @@ class RequestItemViewSet(viewsets.ReadOnlyModelViewSet):
 
         with transaction.atomic():
             item = (
-                RequestItem.objects.select_for_update()
+                RequestItem.objects.select_for_update(of=("self",))
                 .select_related("request", "system", "system_role", "request__requester")
                 .get(pk=pk)
             )
@@ -596,7 +596,7 @@ class RequestItemViewSet(viewsets.ReadOnlyModelViewSet):
         inp = FulfillmentInputSerializer(data=request.data)
         inp.is_valid(raise_exception=True)
         with transaction.atomic():
-            item = RequestItem.objects.select_for_update().select_related("request", "system", "system_role").get(pk=pk)
+            item = RequestItem.objects.select_for_update(of=("self",)).select_related("request", "system", "system_role").get(pk=pk)
             self._check_admin_permission(request.user, item)
             status_before = item.status
             if not can_transition(status_before, STATUS_IN_PROGRESS):
@@ -636,7 +636,7 @@ class RequestItemViewSet(viewsets.ReadOnlyModelViewSet):
         inp.is_valid(raise_exception=True)
         with transaction.atomic():
             item = (
-                RequestItem.objects.select_for_update()
+                RequestItem.objects.select_for_update(of=("self",))
                 .select_related("request", "request__subject_user", "system", "system_role", "approver")
                 .get(pk=pk)
             )
@@ -699,7 +699,7 @@ class RequestItemViewSet(viewsets.ReadOnlyModelViewSet):
             raise ValidationError({"technical_notes": "Zgłoszenie problemu wymaga opisu."})
 
         with transaction.atomic():
-            item = RequestItem.objects.select_for_update().select_related("request", "system", "system_role").get(pk=pk)
+            item = RequestItem.objects.select_for_update(of=("self",)).select_related("request", "system", "system_role").get(pk=pk)
             self._check_admin_permission(request.user, item)
             status_before = item.status
             if not can_transition(status_before, STATUS_FULFILLMENT_ISSUE):
