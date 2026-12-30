@@ -233,6 +233,11 @@ AD_ALLOWED_OUS = [
     for ou in os.environ.get("AD_ALLOWED_OUS", "").split(";")
     if ou.strip()
 ]
+AD_EXCLUDED_OUS = [
+    ou.strip()
+    for ou in os.environ.get("AD_EXCLUDED_OUS", "").split(";")
+    if ou.strip()
+]
 AD_BIND_DN = os.environ.get("AD_BIND_DN", "")
 AD_BIND_PASSWORD = os.environ.get("AD_BIND_PASSWORD", "")
 AD_CA_CERT_PATH = os.environ.get("AD_CA_CERT_PATH", "")

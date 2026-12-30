@@ -84,6 +84,7 @@ def get_ad_config_status() -> dict:
         "base_dn": settings.AD_BASE_DN or "(nie skonfigurowano)",
         "source_domain": settings.AD_SOURCE_DOMAIN,
         "allowed_ous": settings.AD_ALLOWED_OUS,
+        "excluded_ous": settings.AD_EXCLUDED_OUS,
         "verify_tls": bool(settings.AD_VERIFY_TLS),
         "has_ca_cert": bool(settings.AD_CA_CERT_PATH),
         "has_bind_credentials": bool(settings.AD_BIND_DN and settings.AD_BIND_PASSWORD),
@@ -372,8 +373,13 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
                     entries.append(d)
             conn.unbind()
 
-        created = updated = disabled = errors = 0
+        excluded_patterns = [p.lower() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
+        created = updated = disabled = excluded = errors = 0
         for ent in entries:
+            dn_lower = str(ent.get("distinguishedName") or "").lower()
+            if excluded_patterns and any(pat in dn_lower for pat in excluded_patterns):
+                excluded += 1
+                continue
             try:
                 res = _process_ad_entry(ent, settings.AD_SOURCE_DOMAIN)
                 if res == "created":
@@ -395,6 +401,7 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
             "created": created,
             "updated": updated,
             "disabled": disabled,
+            "excluded": excluded,
             "errors": errors,
         }
         sync.finished_at = timezone.now()
