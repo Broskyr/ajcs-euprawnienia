@@ -86,6 +86,9 @@ class IntegrationsStage2Tests(TestCase):
         self.assertTrue(self.ent_existing.needs_verification)
 
     def test_smtp_status_and_test_email(self):
+        from django.core import mail
+
+        mail.outbox.clear()
         self.client.force_authenticate(user=self.superadmin)
         resp_st = self.client.get("/api/v1/integrations/smtp/status/")
         self.assertEqual(resp_st.status_code, 200)
@@ -97,6 +100,57 @@ class IntegrationsStage2Tests(TestCase):
         )
         self.assertEqual(resp_send.status_code, 200)
         self.assertTrue(resp_send.data["ok"])
+        self.assertEqual(len(mail.outbox), 1)
+        sent = mail.outbox[0]
+        self.assertTrue(len(sent.alternatives) >= 1)
+        html_body, mime_type = sent.alternatives[0]
+        self.assertEqual(mime_type, "text/html")
+        self.assertIn("eUprawnienia", html_body)
+        self.assertIn("KP PSP", html_body)
+
+    def test_deadline_reminders_digest_and_dry_run(self):
+        from datetime import timedelta
+        from django.core import mail
+        from django.utils import timezone
+        from apps.lifecycle.models import AccessReview
+
+        today = timezone.localdate()
+        self.disabled_existing.is_active = False
+        self.disabled_existing.save(update_fields=["is_active"])
+        Entitlement.objects.create(
+            user=self.regular,
+            system=self.sys_ezd,
+            system_role=self.role_ezd,
+            status=Entitlement.STATUS_EXPIRING,
+            granted_at=today - timedelta(days=30),
+            valid_until=today + timedelta(days=5),
+            grant_basis="Dostęp czasowy test",
+        )
+        AccessReview.objects.create(
+            system=self.sys_ezd,
+            owner=self.superadmin,
+            title="Przegląd EZD Q1",
+            due_date=today + timedelta(days=3),
+            status="OPEN",
+        )
+
+        mail.outbox.clear()
+        self.client.force_authenticate(user=self.superadmin)
+        resp_dry = self.client.post("/api/v1/integrations/smtp/send-reminders/", {"dry_run": True}, format="json")
+        self.assertEqual(resp_dry.status_code, 200)
+        self.assertTrue(resp_dry.data["dry_run"])
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertGreaterEqual(resp_dry.data["recipients_count"], 1)
+
+        resp_send = self.client.post("/api/v1/integrations/smtp/send-reminders/", {"dry_run": False}, format="json")
+        self.assertEqual(resp_send.status_code, 200)
+        self.assertGreaterEqual(resp_send.data["sent_count"], 1)
+        self.assertGreaterEqual(len(mail.outbox), 1)
+        super_msgs = [m for m in mail.outbox if "super@test.local" in m.to]
+        self.assertEqual(len(super_msgs), 1)
+        html_body, _ = super_msgs[0].alternatives[0]
+        self.assertIn("Przegląd EZD Q1", html_body)
+        self.assertIn("Dostępy osób nieaktywnych", html_body)
 
     def test_csv_importer_dry_run_and_commit_missing_basis(self):
         self.client.force_authenticate(user=self.superadmin)

@@ -34,12 +34,34 @@ interface SyncHistoryItem {
 
 interface SMTPStatus {
   enabled: boolean;
+  notifications_enabled?: boolean;
   backend: string;
   host: string;
   port: number;
   use_tls: boolean;
+  use_ssl?: boolean;
   from_email: string;
   has_credentials: boolean;
+  expiring_warning_days?: number;
+  review_reminder_days_before?: number;
+  app_base_url?: string;
+}
+
+interface ReminderResult {
+  dry_run: boolean;
+  date: string;
+  status_refreshed_count: number;
+  recipients_count: number;
+  sent_count: number;
+  error_count: number;
+  recipients: {
+    username: string;
+    email: string;
+    expired: number;
+    inactive: number;
+    reviews: number;
+    expiring: number;
+  }[];
 }
 
 interface ImportResult {
@@ -89,6 +111,7 @@ export const IntegrationsPage: React.FC = () => {
   const [smtpRecipient, setSmtpRecipient] = useState('');
   const [smtpMsg, setSmtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [smtpBusy, setSmtpBusy] = useState(false);
+  const [reminderResult, setReminderResult] = useState<ReminderResult | null>(null);
 
   // Import state
   const [importType, setImportType] = useState('entitlements');
@@ -194,6 +217,28 @@ export const IntegrationsPage: React.FC = () => {
       setSmtpMsg({ ok: res.ok, text: res.message });
     } catch (err) {
       setSmtpMsg({ ok: false, text: err instanceof Error ? err.message : 'Błąd wysyłki SMTP.' });
+    } finally {
+      setSmtpBusy(false);
+    }
+  };
+
+  const handleSendReminders = async (dryRun: boolean) => {
+    setSmtpBusy(true);
+    setSmtpMsg(null);
+    try {
+      const res = await apiRequest<ReminderResult>('/integrations/smtp/send-reminders/', {
+        method: 'POST',
+        body: JSON.stringify({ dry_run: dryRun }),
+      });
+      setReminderResult(res);
+      setSmtpMsg({
+        ok: res.error_count === 0,
+        text: dryRun
+          ? `Podgląd (dry-run): znaleziono ${res.recipients_count} odbiorców do powiadomienia.`
+          : `Wysłano ${res.sent_count} z ${res.recipients_count} wiadomości o terminach (błędy: ${res.error_count}).`,
+      });
+    } catch (err) {
+      setSmtpMsg({ ok: false, text: err instanceof Error ? err.message : 'Błąd wysyłki przypomnień.' });
     } finally {
       setSmtpBusy(false);
     }
@@ -401,35 +446,109 @@ export const IntegrationsPage: React.FC = () => {
       )}
 
       {tab === 'smtp' && (
-        <div className="card p-5 space-y-4 max-w-2xl">
-          <h2 className="text-base font-semibold">Konfiguracja SMTP</h2>
-          {smtpStatus && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div><span className="text-slate-500">SMTP aktywne:</span> <strong>{smtpStatus.enabled ? 'Tak' : 'Nie (tryb konsolowy dev)'}</strong></div>
-              <div><span className="text-slate-500">Host / port:</span> <strong className="font-mono">{smtpStatus.host}:{smtpStatus.port}</strong></div>
-              <div><span className="text-slate-500">TLS:</span> <strong>{smtpStatus.use_tls ? 'Tak' : 'Nie'}</strong></div>
-              <div><span className="text-slate-500">Nadawca:</span> <strong>{smtpStatus.from_email}</strong></div>
-            </div>
-          )}
+        <div className="space-y-5 max-w-3xl">
+          <div className="card p-5 space-y-4">
+            <h2 className="text-base font-semibold">Konfiguracja SMTP</h2>
+            {smtpStatus && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div><span className="text-slate-500">SMTP aktywne:</span> <strong>{smtpStatus.enabled ? 'Tak' : 'Nie (tryb konsolowy dev)'}</strong></div>
+                <div><span className="text-slate-500">Powiadomienia e-mail:</span> <strong>{smtpStatus.notifications_enabled === false ? 'Wyłączone w Ustawieniach' : 'Włączone'}</strong></div>
+                <div><span className="text-slate-500">Host / port:</span> <strong className="font-mono">{smtpStatus.host}:{smtpStatus.port}</strong></div>
+                <div><span className="text-slate-500">TLS / SSL:</span> <strong>{smtpStatus.use_ssl ? 'SSL' : smtpStatus.use_tls ? 'STARTTLS' : 'Brak'}</strong></div>
+                <div><span className="text-slate-500">Nadawca:</span> <strong>{smtpStatus.from_email}</strong></div>
+                <div><span className="text-slate-500">Szablon graficzny:</span> <strong>HTML (KP PSP Oświęcim) + tekst</strong></div>
+                <div><span className="text-slate-500">Ostrzeżenie o wygaśnięciu:</span> <strong>{smtpStatus.expiring_warning_days ?? 30} dni przed</strong></div>
+                <div><span className="text-slate-500">Przypomnienie o przeglądzie:</span> <strong>{smtpStatus.review_reminder_days_before ?? 14} dni przed</strong></div>
+              </div>
+            )}
 
-          {smtpMsg && (
-            <div className={`p-3 rounded-lg text-xs border ${smtpMsg.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
-              {smtpMsg.text}
-            </div>
-          )}
+            {smtpMsg && (
+              <div className={`p-3 rounded-lg text-xs border ${smtpMsg.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
+                {smtpMsg.text}
+              </div>
+            )}
 
-          <form onSubmit={handleTestSMTP} className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <input
-              type="email"
-              className="input-field flex-1 min-w-[220px]"
-              placeholder="Adres odbiorcy testowego (domyślnie Twój e-mail)"
-              value={smtpRecipient}
-              onChange={(e) => setSmtpRecipient(e.target.value)}
-            />
-            <button disabled={smtpBusy} type="submit" className="btn-primary text-xs">
-              Wyślij testowy e-mail
-            </button>
-          </form>
+            <form onSubmit={handleTestSMTP} className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <input
+                type="email"
+                className="input-field flex-1 min-w-[220px]"
+                placeholder="Adres odbiorcy testowego (domyślnie Twój e-mail)"
+                value={smtpRecipient}
+                onChange={(e) => setSmtpRecipient(e.target.value)}
+              />
+              <button disabled={smtpBusy} type="submit" className="btn-primary text-xs">
+                Wyślij testowy e-mail (HTML)
+              </button>
+            </form>
+          </div>
+
+          <div className="card p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold">Przypomnienia o terminach i dostępach</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                System automatycznie wysyła zbiorcze raporty HTML z informacją o wygasających i wygasłych (nieodebranych) dostępach,
+                otwartych przeglądach okresowych oraz nieaktywnych kontach posiadających uprawnienia.
+                Dla wysyłki automatycznej skonfiguruj cron na serwerze:
+              </p>
+              <pre className="mt-2 p-2.5 rounded bg-slate-900 text-slate-100 text-[11px] overflow-x-auto">
+                30 7 * * * cd /opt/euprawnienia && docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backend python manage.py send_deadline_reminders
+              </pre>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={smtpBusy}
+                onClick={() => handleSendReminders(true)}
+                className="btn-secondary text-xs"
+              >
+                Podgląd odbiorców (dry-run)
+              </button>
+              <button
+                type="button"
+                disabled={smtpBusy}
+                onClick={() => handleSendReminders(false)}
+                className="btn-primary text-xs"
+              >
+                Wyślij przypomnienia teraz
+              </button>
+            </div>
+
+            {reminderResult && (
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-lg">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70">
+                    <tr>
+                      <th className="text-left p-2">Odbiorca</th>
+                      <th className="text-center p-2">Wygasłe</th>
+                      <th className="text-center p-2">Nieaktywne</th>
+                      <th className="text-center p-2">Przeglądy</th>
+                      <th className="text-center p-2">Wygasające</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reminderResult.recipients.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-3 text-center text-slate-500">
+                          Brak pozycji wymagających przypomnienia.
+                        </td>
+                      </tr>
+                    ) : (
+                      reminderResult.recipients.map((r) => (
+                        <tr key={r.email} className="border-t border-slate-100 dark:border-slate-800">
+                          <td className="p-2 font-mono">{r.email}</td>
+                          <td className="p-2 text-center font-semibold text-red-700">{r.expired}</td>
+                          <td className="p-2 text-center font-semibold text-red-700">{r.inactive}</td>
+                          <td className="p-2 text-center font-semibold text-amber-700">{r.reviews}</td>
+                          <td className="p-2 text-center font-semibold text-slate-700 dark:text-slate-200">{r.expiring}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

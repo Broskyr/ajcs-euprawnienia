@@ -1,0 +1,90 @@
+{% extends "emails/base_email.html" %}
+
+{% block content %}
+  {% if badge_label %}
+    <div style="margin-bottom:14px;">
+      <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;background-color:{{ badge_bg }};color:{{ badge_fg }};border:1px solid {{ badge_border }};">
+        {{ badge_label }}
+      </span>
+    </div>
+  {% endif %}
+
+  <h1 style="margin:0 0 10px 0;font-size:19px;line-height:1.3;color:#0f172a;font-weight:700;">
+    {{ headline }}
+  </h1>
+
+  {% if intro %}
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.55;color:#334155;">
+      {{ intro }}
+    </p>
+  {% endif %}
+
+  {% if summary_cards %}
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;">
+      <tr>
+        {% for card in summary_cards %}
+          <td style="padding:0 4px 0 0;vertical-align:top;">
+            <div style="background-color:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid {{ card.color }};border-radius:6px;padding:10px 12px;text-align:center;">
+              <div style="font-size:20px;font-weight:700;color:#0f172a;">{{ card.count }}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">{{ card.label }}</div>
+            </div>
+          </td>
+        {% endfor %}
+      </tr>
+    </table>
+  {% endif %}
+
+  {% for section in sections %}
+    <div style="margin:0 0 20px 0;">
+      <div style="font-size:14px;font-weight:700;color:#0f223d;border-left:4px solid {{ section.accent }};padding-left:10px;margin-bottom:6px;">
+        {{ section.title }} ({{ section.rows|length }})
+      </div>
+      {% if section.description %}
+        <div style="font-size:12px;color:#475569;margin-bottom:8px;">
+          {{ section.description }}
+        </div>
+      {% endif %}
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;border:1px solid #cbd5e1;font-size:12px;">
+        <thead>
+          <tr>
+            {% for col in section.columns %}
+              <th align="left" style="background-color:#0f223d;color:#ffffff;padding:8px 10px;font-weight:600;border-bottom:1px solid #0f223d;">
+                {{ col }}
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in section.rows %}
+            {% cycle '#ffffff' '#f8fafc' as row_bg silent %}
+            <tr>
+              {% for cell in row %}
+                <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#1e293b;background-color:{{ row_bg }};vertical-align:top;">
+                  {{ cell }}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if section.truncated_note %}
+        <div style="font-size:11px;color:#64748b;margin-top:4px;">{{ section.truncated_note }}</div>
+      {% endif %}
+    </div>
+  {% endfor %}
+
+  {% if cta_url and cta_label %}
+    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:12px 0 6px 0;">
+      <tr>
+        <td style="border-radius:6px;background-color:#b91c1c;">
+          <a href="{{ cta_url }}" style="display:inline-block;padding:11px 22px;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:6px;">
+            {{ cta_label }}
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:10px 0 0 0;font-size:11px;color:#64748b;word-break:break-all;">
+      Lub otwórz w przeglądarce: <a href="{{ cta_url }}" style="color:#0f223d;">{{ cta_url }}</a>
+    </p>
+  {% endif %}
+{% endblock %}

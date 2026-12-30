@@ -7,10 +7,10 @@ from django.utils import timezone
 
 from apps.accounts.models import ADIdentity, Role, RoleAssignment, User
 from apps.audit.services import log_audit_event
-from apps.core.models import Notification
 from apps.entitlements.models import Entitlement
 from apps.organization.models import OrganizationalUnit
 from .models import ADGroupMapping, SyncHistory
+from .smtp_service import notify_user
 
 AD_USER_ATTRIBUTES = [
     "objectGUID",
@@ -224,12 +224,25 @@ def _alert_admins_about_disabled_user(user: User, reason: str):
     if count:
         active_ents.update(needs_verification=True, status=Entitlement.STATUS_TO_VERIFY)
     for admin in superadmins:
-        Notification.objects.create(
+        notify_user(
             recipient=admin,
             event_type="AD_ACCOUNT_DISABLED",
             title=f"Konto AD wyłączone: {user.get_full_display_name()}",
-            message=f"{reason}. Liczba nieodebranych dostępów do weryfikacji: {count}. Historia została zachowana.",
+            headline=f"Wykryto wyłączone konto domenowe: {user.get_full_display_name()}",
+            message="Active Directory zgłosiło wyłączenie konta użytkownika. Dostępy zostały oznaczone jako Do weryfikacji, a historia została zachowana.",
             target_url="/entitlements?status=TO_VERIFY",
+            severity="danger",
+            badge_label="Alert bezpieczeństwa AD",
+            cta_label="Sprawdź dostępy do weryfikacji",
+            details=[
+                ("Osoba", user.get_full_display_name()),
+                ("Login", user.username),
+                ("Komórka organizacyjna", user.org_unit.name if user.org_unit else "—"),
+                ("Nieodebrane dostępy do weryfikacji", str(count)),
+                ("Wymagane działanie", "Uruchom offboarding lub potwierdź odebranie dostępów"),
+            ],
+            note_title="Szczegóły zdarzenia AD",
+            note_text=reason,
         )
 
 
@@ -617,5 +630,29 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
             metadata={"source": source, "mode": mode, "error": str(exc)},
             request=request,
         )
+        superadmins = User.objects.filter(
+            role_assignments__role__code=Role.CODE_SUPERADMIN,
+            role_assignments__is_active=True,
+            is_active=True,
+        ).distinct()
+        for sa in superadmins:
+            notify_user(
+                recipient=sa,
+                event_type="AD_SYNC_FAILED",
+                title=f"Błąd synchronizacji Active Directory ({mode})",
+                headline="Synchronizacja użytkowników z Active Directory nie powiodła się",
+                message="Żadne istniejące konta ani uprawnienia nie zostały usunięte. Sprawdź konfigurację LDAPS oraz historię synchronizacji.",
+                target_url="/integrations",
+                severity="danger",
+                badge_label="Błąd integracji AD",
+                cta_label="Sprawdź integrację AD",
+                details=[
+                    ("Źródło", source),
+                    ("Tryb synchronizacji", mode),
+                    ("Data błędu", sync.finished_at.strftime("%Y-%m-%d %H:%M") if sync.finished_at else "—"),
+                ],
+                note_title="Komunikat błędu",
+                note_text=str(exc),
+            )
 
     return sync

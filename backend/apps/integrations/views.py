@@ -10,7 +10,7 @@ from .ad_service import get_ad_config_status, run_ad_sync, test_ad_connection
 from .importer_service import process_import
 from .models import ADGroupMapping, ImportJob, SyncHistory
 from .serializers import ADGroupMappingSerializer, ImportJobSerializer, SyncHistorySerializer
-from .smtp_service import get_smtp_status, send_notification_email
+from .smtp_service import get_smtp_status, send_deadline_reminders, send_notification_email
 
 
 @api_view(["GET"])
@@ -72,10 +72,20 @@ def smtp_test_view(request):
     ok, msg = send_notification_email(
         subject="Test konfiguracji SMTP",
         message=(
-            "To jest wiadomość testowa z systemu eUprawnienia (KP PSP Oświęcim).\n"
-            f"Wywołana przez: {request.user.get_full_display_name()}"
+            "To jest wiadomość testowa potwierdzająca poprawne działanie powiadomień "
+            "e-mail w systemie eUprawnienia (KP PSP Oświęcim)."
         ),
         recipients=[recipient],
+        details=[
+            ("Wywołane przez", request.user.get_full_display_name()),
+            ("Odbiorca testowy", recipient or "—"),
+            ("Szablon", "HTML (KP PSP Oświęcim) + wersja tekstowa"),
+            ("Status integracji", "Konfiguracja SMTP odpowiada poprawnie"),
+        ],
+        cta_label="Otwórz system eUprawnienia",
+        cta_url="/integrations",
+        severity="success",
+        force=True,
     )
     log_audit_event(
         action="SMTP_TEST_SENT",
@@ -86,6 +96,14 @@ def smtp_test_view(request):
         request=request,
     )
     return Response({"ok": ok, "message": msg}, status=status.HTTP_200_OK if ok else status.HTTP_502_BAD_GATEWAY)
+
+
+@api_view(["POST"])
+@permission_classes([IsSuperAdmin])
+def smtp_send_reminders_view(request):
+    dry_run = bool(request.data.get("dry_run", False))
+    result = send_deadline_reminders(dry_run=dry_run, actor=request.user, request=request)
+    return Response(result)
 
 
 @api_view(["POST"])

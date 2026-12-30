@@ -10,9 +10,10 @@ from rest_framework.response import Response
 from apps.accounts.models import Role, User
 from apps.accounts.permissions import CanCreateRequest
 from apps.audit.services import log_audit_event
-from apps.core.models import AppSetting, Notification
+from apps.core.models import AppSetting
 from apps.documents.services import generate_request_pdf
 from apps.entitlements.services import apply_fulfilled_request_item
+from apps.integrations.smtp_service import notify_user
 from apps.systems.models import SystemCatalog, SystemRole
 from .models import AccessRequest, Decision, Fulfillment, RequestItem, RequestVersion
 from .serializers import (
@@ -103,12 +104,30 @@ def _recalculate_and_maybe_generate_pdf(access_request: AccessRequest, actor, ht
 
     if became_completed:
         generate_request_pdf(access_request, actor=actor, request=http_request)
-        Notification.objects.create(
+        items_summary = ", ".join(
+            f"{it.system.name} ({it.system_role.name} – {it.get_status_display()})"
+            for it in access_request.items.select_related("system", "system_role").all()
+        )
+        notify_user(
             recipient=access_request.requester,
             event_type="REQUEST_COMPLETED",
             title=f"Wniosek zakończony: {access_request.request_number}",
-            message="Wszystkie pozycje wniosku osiągnęły status końcowy. Wygenerowano dokument PDF.",
+            headline=f"Wniosek {access_request.request_number} został zakończony",
+            message="Wszystkie pozycje wniosku osiągnęły status końcowy. Wygenerowano elektroniczny dokument PDF.",
             target_url=f"/requests/{access_request.id}",
+            severity="success",
+            badge_label="Zakończono obieg",
+            cta_label="Otwórz wniosek i pobierz PDF",
+            details=[
+                ("Numer wniosku", access_request.request_number),
+                ("Typ operacji", access_request.get_request_type_display()),
+                ("Osoba objęta wnioskiem", access_request.subject_user.get_full_display_name()),
+                ("Komórka organizacyjna", access_request.org_unit.name),
+                ("Zakres (system / rola)", items_summary or "—"),
+                ("Status zbiorczy", access_request.get_aggregate_status_display()),
+            ],
+            note_title="Uzasadnienie wniosku" if access_request.justification else "",
+            note_text=access_request.justification,
         )
 
 
@@ -266,12 +285,32 @@ class AccessRequestViewSet(viewsets.ModelViewSet):
             )
 
             for owner in owners_to_notify:
-                Notification.objects.create(
+                owner_items = [
+                    f"{system.name} / {role.name}"
+                    + (f" (do {item_data['valid_until']})" if item_data.get("valid_until") else " (bezterminowo)")
+                    for system, role, item_data in validated_items
+                    if system.owner_id == owner.id
+                ]
+                notify_user(
                     recipient=owner,
                     event_type="NEW_REQUEST_FOR_APPROVAL",
                     title=f"Nowy wniosek do akceptacji: {req_num}",
-                    message=f"Osoba objęta wnioskiem: {subject_user.get_full_display_name()}.",
+                    headline=f"Wymagana akceptacja wniosku {req_num}",
+                    message=f"Wnioskodawca {request.user.get_full_display_name()} złożył wniosek wymagający Twojej decyzji jako właściciela systemu.",
                     target_url=f"/requests/{access_request.id}",
+                    severity="warning",
+                    badge_label="Do akceptacji",
+                    cta_label="Przejdź do akceptacji",
+                    details=[
+                        ("Numer wniosku", req_num),
+                        ("Typ operacji", access_request.get_request_type_display()),
+                        ("Wnioskodawca", request.user.get_full_display_name()),
+                        ("Osoba objęta wnioskiem", subject_user.get_full_display_name()),
+                        ("Komórka / stanowisko", f"{subject_user.org_unit.name}" + (f" ({subject_user.position})" if subject_user.position else "")),
+                        ("Systemy / role (Twój zakres)", "; ".join(owner_items) or "—"),
+                    ],
+                    note_title="Uzasadnienie (po co)" if access_request.justification else "",
+                    note_text=access_request.justification,
                 )
 
             log_audit_event(
@@ -319,12 +358,27 @@ class AccessRequestViewSet(viewsets.ModelViewSet):
                     it.save(update_fields=["status", "row_version", "updated_at"])
                     changed += 1
                     if it.system.owner:
-                        Notification.objects.create(
+                        notify_user(
                             recipient=it.system.owner,
                             event_type="NEW_REQUEST_FOR_APPROVAL",
                             title=f"Wniosek oczekuje na akceptację: {access_request.request_number}",
-                            message=f"System: {it.system.name}",
+                            headline=f"Wniosek {access_request.request_number} oczekuje na Twoją akceptację",
+                            message=f"Pozycja w systemie {it.system.name} została przekazana do decyzji właściciela systemu.",
                             target_url=f"/requests/{access_request.id}",
+                            severity="warning",
+                            badge_label="Do akceptacji",
+                            cta_label="Przejdź do akceptacji",
+                            details=[
+                                ("Numer wniosku", access_request.request_number),
+                                ("Osoba objęta wnioskiem", access_request.subject_user.get_full_display_name()),
+                                ("Komórka organizacyjna", access_request.org_unit.name),
+                                ("System", it.system.name),
+                                ("Rola / zakres", it.system_role.name),
+                                ("Typ operacji", it.get_operation_type_display()),
+                                ("Ważne do", str(it.valid_until) if it.valid_until else "Bezterminowo"),
+                            ],
+                            note_title="Uzasadnienie (po co)" if access_request.justification else "",
+                            note_text=access_request.justification,
                         )
             if changed == 0:
                 raise ValidationError({"detail": "Brak pozycji roboczych lub zwróconych do złożenia."})
@@ -544,20 +598,54 @@ class RequestItemViewSet(viewsets.ReadOnlyModelViewSet):
                 item.row_version += 1
                 item.save(update_fields=["status", "row_version", "updated_at"])
                 for admin in item.system.administrators.all():
-                    Notification.objects.create(
+                    notify_user(
                         recipient=admin,
                         event_type="ITEM_READY_FOR_FULFILLMENT",
                         title=f"Pozycja do realizacji: {item.request.request_number}",
-                        message=f"System: {item.system.name} – {item.system_role.name}",
+                        headline=f"Zadanie dla administratora: {item.request.request_number}",
+                        message=f"Właściciel systemu {request.user.get_full_display_name()} zatwierdził pozycję. Wymagana jest realizacja w systemie docelowym.",
                         target_url=f"/requests/{item.request_id}",
+                        severity="info",
+                        badge_label="Do realizacji",
+                        cta_label="Otwórz zadanie do realizacji",
+                        details=[
+                            ("Numer wniosku", item.request.request_number),
+                            ("Osoba (komu)", item.request.subject_user.get_full_display_name()),
+                            ("Komórka organizacyjna", item.request.org_unit.name),
+                            ("System", item.system.name),
+                            ("Rola / zakres (na co)", item.system_role.name),
+                            ("Operacja", item.get_operation_type_display()),
+                            ("Ważne do", str(item.valid_until) if item.valid_until else "Bezterminowo"),
+                            ("Zatwierdził", request.user.get_full_display_name()),
+                        ],
+                        note_title="Uwagi właściciela" if reason else "",
+                        note_text=reason,
                     )
             elif decision_type in ("RETURN", "REJECT"):
-                Notification.objects.create(
+                is_reject = decision_type == "REJECT"
+                notify_user(
                     recipient=item.request.requester,
                     event_type=f"ITEM_{decision_type}ED",
                     title=f"Decyzja w sprawie wniosku {item.request.request_number}",
-                    message=f"System {item.system.name}: {reason}",
+                    headline=(
+                        f"Pozycja została odrzucona: {item.request.request_number}"
+                        if is_reject
+                        else f"Wniosek zwrócony do poprawy: {item.request.request_number}"
+                    ),
+                    message=f"Właściciel systemu ({request.user.get_full_display_name()}) podjął decyzję dla pozycji w systemie {item.system.name}.",
                     target_url=f"/requests/{item.request_id}",
+                    severity="danger" if is_reject else "warning",
+                    badge_label="Odrzucono" if is_reject else "Do poprawy",
+                    cta_label="Otwórz wniosek",
+                    details=[
+                        ("Numer wniosku", item.request.request_number),
+                        ("Osoba objęta wnioskiem", item.request.subject_user.get_full_display_name()),
+                        ("System / rola", f"{item.system.name} / {item.system_role.name}"),
+                        ("Decyzja", "Odrzucono" if is_reject else "Zwrócono do poprawy"),
+                        ("Osoba decyzyjna", request.user.get_full_display_name()),
+                    ],
+                    note_title="Uzasadnienie decyzji",
+                    note_text=reason,
                 )
 
             _recalculate_and_maybe_generate_pdf(item.request, request.user, request)

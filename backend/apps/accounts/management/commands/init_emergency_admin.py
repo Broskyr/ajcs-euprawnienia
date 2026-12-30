@@ -30,6 +30,16 @@ class Command(BaseCommand):
                 {"days": 30},
                 "Liczba dni przed końcem ważności dostępu, kiedy oznaczany jest jako wygasający.",
             ),
+            (
+                "review_reminder_days_before",
+                {"days": 14},
+                "Liczba dni przed terminem przeglądu okresowego, kiedy wysyłane jest przypomnienie e-mail.",
+            ),
+            (
+                "email_notifications_enabled",
+                {"enabled": True},
+                "Włącza wysyłkę powiadomień e-mail (HTML) dla zdarzeń obiegu wniosków i alertów bezpieczeństwa.",
+            ),
         ]
         for key, val, desc in default_settings:
             AppSetting.objects.get_or_create(key=key, defaults={"value": val, "description": desc})

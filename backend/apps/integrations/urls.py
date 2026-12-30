@@ -8,6 +8,7 @@ from .views import (
     ad_sync_view,
     ad_test_view,
     data_import_view,
+    smtp_send_reminders_view,
     smtp_status_view,
     smtp_test_view,
 )
@@ -23,6 +24,7 @@ urlpatterns = [
     path("integrations/ad/sync/", ad_sync_view, name="ad-sync"),
     path("integrations/smtp/status/", smtp_status_view, name="smtp-status"),
     path("integrations/smtp/test/", smtp_test_view, name="smtp-test"),
+    path("integrations/smtp/send-reminders/", smtp_send_reminders_view, name="smtp-send-reminders"),
     path("integrations/import/", data_import_view, name="data-import"),
     path("", include(router.urls)),
 ]

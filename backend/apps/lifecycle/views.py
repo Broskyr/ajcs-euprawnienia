@@ -13,8 +13,8 @@ from rest_framework.response import Response
 from apps.accounts.models import Role, User
 from apps.accounts.permissions import IsSuperAdmin, IsSuperAdminOrReadOnly
 from apps.audit.services import log_audit_event
-from apps.core.models import Notification
 from apps.entitlements.models import Entitlement, EntitlementHistory
+from apps.integrations.smtp_service import notify_user
 from apps.requests_workflow.models import AccessRequest, Decision, RequestItem, RequestVersion
 from apps.requests_workflow.state_machine import STATUS_PENDING_FULFILLMENT
 from apps.requests_workflow.views import _generate_request_number
@@ -277,6 +277,26 @@ class AccessReviewViewSet(viewsets.ModelViewSet):
         if not (user.is_superadmin() or system.id in user.owned_system_ids()):
             raise PermissionDenied("Tylko Superadministrator lub właściciel systemu może uruchomić przegląd.")
         obj = serializer.save(owner=serializer.validated_data.get("owner") or system.owner or user)
+        active_count = Entitlement.objects.filter(system=system).exclude(status=Entitlement.STATUS_REVOKED).count()
+        if obj.owner:
+            notify_user(
+                recipient=obj.owner,
+                event_type="ACCESS_REVIEW_CREATED",
+                title=f"Nowy przegląd uprawnień: {system.name}",
+                headline=f"Zaplanowano przegląd uprawnień dla systemu {system.name}",
+                message="Prosimy o przeprowadzenie okresowej weryfikacji (recertyfikacji) aktywnych dostępów przed wskazanym terminem.",
+                target_url="/reviews",
+                severity="warning",
+                badge_label="Przegląd okresowy",
+                cta_label="Przejdź do przeglądów",
+                details=[
+                    ("System", system.name),
+                    ("Tytuł przeglądu", obj.title or f"Przegląd {system.name}"),
+                    ("Termin realizacji", str(obj.due_date)),
+                    ("Liczba dostępów do weryfikacji", str(active_count)),
+                    ("Utworzył", user.get_full_display_name()),
+                ],
+            )
         log_audit_event(
             action="ACCESS_REVIEW_CREATED",
             actor=user,
@@ -509,12 +529,27 @@ def offboarding_initiate_view(request, user_id):
                 approved_at=timezone.now(),
             )
             for adm in ent.system.administrators.all():
-                Notification.objects.create(
+                notify_user(
                     recipient=adm,
                     event_type="OFFBOARDING_TASK",
-                    title=f"Offboarding: {target.get_full_display_name()}",
-                    message=f"Odebranie dostępu w systemie {ent.system.name} ({req_num}).",
+                    title=f"Offboarding: {target.get_full_display_name()} ({req_num})",
+                    headline=f"Pilne odebranie dostępu (offboarding): {ent.system.name}",
+                    message="Zainicjowano procedurę offboardingu. Prosimy o niezwłoczne odebranie dostępu w systemie docelowym i potwierdzenie w aplikacji.",
                     target_url=f"/requests/{ar.id}",
+                    severity="danger",
+                    badge_label="Offboarding",
+                    cta_label="Przejdź do zadania offboardingu",
+                    details=[
+                        ("Numer wniosku", req_num),
+                        ("Osoba (komu odebrać)", target.get_full_display_name()),
+                        ("Komórka organizacyjna", org_unit.name),
+                        ("System", ent.system.name),
+                        ("Rola / zakres", ent.system_role.name),
+                        ("Konto w systemie", ent.account_identifier or target.username),
+                        ("Zlecił", actor.get_full_display_name()),
+                    ],
+                    note_title="Powód (po co)" if reason else "",
+                    note_text=reason,
                 )
         RequestVersion.objects.create(
             request=ar, version_number=1, created_by=actor, change_reason="Inicjacja procedury offboardingu"
