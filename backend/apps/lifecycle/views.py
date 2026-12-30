@@ -101,7 +101,18 @@ def _build_matrix_data(request):
         systems_qs = systems_qs.filter(id=system_id)
     systems = list(systems_qs)
 
-    users = list(users_qs.order_by("last_name", "first_name")[:200])
+    from django.db.models import Case, IntegerField, Value, When
+    from django.db.models.functions import Lower
+
+    users = list(
+        users_qs.annotate(
+            _last_name_empty=Case(
+                When(last_name="", then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        ).order_by("_last_name_empty", Lower("last_name"), Lower("first_name"), Lower("username"))[:200]
+    )
     user_ids = [u.id for u in users]
     sys_ids = [s.id for s in systems]
 

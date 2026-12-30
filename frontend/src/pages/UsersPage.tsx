@@ -54,7 +54,19 @@ export const UsersPage: React.FC = () => {
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
     apiRequest<PaginatedResponse<UserSummary>>(`/users/?${params.toString()}`)
-      .then((res) => setItems(res.results || []))
+      .then((res) => {
+        const list = [...(res.results || [])].sort((a, b) => {
+          const aEmpty = !a.last_name?.trim();
+          const bEmpty = !b.last_name?.trim();
+          if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+          const byLast = (a.last_name || '').localeCompare(b.last_name || '', 'pl', { sensitivity: 'base' });
+          if (byLast !== 0) return byLast;
+          const byFirst = (a.first_name || '').localeCompare(b.first_name || '', 'pl', { sensitivity: 'base' });
+          if (byFirst !== 0) return byFirst;
+          return (a.username || '').localeCompare(b.username || '', 'pl', { sensitivity: 'base' });
+        });
+        setItems(list);
+      })
       .finally(() => setLoading(false));
   }, [search]);
 

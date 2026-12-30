@@ -1,7 +1,8 @@
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models.functions import Lower
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import permissions, status, viewsets
@@ -155,18 +156,25 @@ class UserViewSet(viewsets.ModelViewSet):
             for pat in excluded_patterns:
                 excl_q |= Q(ad_identity__distinguished_name__icontains=pat)
             base = base.exclude(excl_q)
-        if user.is_superadmin() or user.has_role(Role.CODE_AUDITOR):
-            return base
-        managed_org_ids = user.managed_org_unit_ids()
-        owned_sys_ids = user.owned_system_ids()
-        admin_sys_ids = user.administered_system_ids()
-        q = Q(pk=user.pk)
-        if managed_org_ids:
-            q |= Q(org_unit_id__in=managed_org_ids)
-        if owned_sys_ids or admin_sys_ids:
-            q |= Q(entitlements__system_id__in=(owned_sys_ids | admin_sys_ids))
-            q |= Q(subject_requests__items__system_id__in=(owned_sys_ids | admin_sys_ids))
-        return base.filter(q).distinct()
+        qs = base
+        if not (user.is_superadmin() or user.has_role(Role.CODE_AUDITOR)):
+            managed_org_ids = user.managed_org_unit_ids()
+            owned_sys_ids = user.owned_system_ids()
+            admin_sys_ids = user.administered_system_ids()
+            q = Q(pk=user.pk)
+            if managed_org_ids:
+                q |= Q(org_unit_id__in=managed_org_ids)
+            if owned_sys_ids or admin_sys_ids:
+                q |= Q(entitlements__system_id__in=(owned_sys_ids | admin_sys_ids))
+                q |= Q(subject_requests__items__system_id__in=(owned_sys_ids | admin_sys_ids))
+            qs = qs.filter(q).distinct()
+        return qs.annotate(
+            _last_name_empty=Case(
+                When(last_name="", then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        ).order_by("_last_name_empty", Lower("last_name"), Lower("first_name"), Lower("username"))
 
     def perform_create(self, serializer):
         obj = serializer.save()
