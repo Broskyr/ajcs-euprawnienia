@@ -48,11 +48,7 @@ def _normalize_guid(raw_guid) -> str:
     return str(raw_guid).strip("{}").lower()
 
 
-def _create_ldap_connection():
-    """
-    Tworzy połączenie LDAPS z weryfikacją certyfikatu serwera.
-    Poświadczenia konta technicznego pobierane są wyłącznie ze zmiennych środowiskowych.
-    """
+def _build_ldap_server():
     import ldap3
 
     if not settings.AD_SERVER_URI:
@@ -64,8 +60,17 @@ def _create_ldap_connection():
     if settings.AD_CA_CERT_PATH:
         tls_kwargs["ca_certs_file"] = settings.AD_CA_CERT_PATH
     tls = ldap3.Tls(**tls_kwargs)
+    return ldap3.Server(settings.AD_SERVER_URI, use_ssl=True, tls=tls, connect_timeout=10)
 
-    server = ldap3.Server(settings.AD_SERVER_URI, use_ssl=True, tls=tls, connect_timeout=10)
+
+def _create_ldap_connection():
+    """
+    Tworzy połączenie LDAPS z weryfikacją certyfikatu serwera.
+    Poświadczenia konta technicznego pobierane są wyłącznie ze zmiennych środowiskowych.
+    """
+    import ldap3
+
+    server = _build_ldap_server()
     conn = ldap3.Connection(
         server,
         user=settings.AD_BIND_DN or None,
@@ -74,6 +79,79 @@ def _create_ldap_connection():
         receive_timeout=15,
     )
     return conn
+
+
+def authenticate_ad_user(username: str, password: str) -> User | None:
+    """
+    Uwierzytelnia użytkownika domenowego przez LDAPS bind.
+    - Escapuje filtr LDAP (ochrona przed LDAP injection).
+    - Sprawdza AD_EXCLUDED_OUS i status aktywności konta.
+    - Nigdy nie zapisuje hasła domenowego w bazie ani w logach.
+    """
+    if not settings.AD_ENABLED or not username or not password:
+        return None
+
+    import ldap3
+    from ldap3.utils.conv import escape_filter_chars
+
+    raw = username.strip()
+    if "\\" in raw:
+        sam = raw.split("\\", 1)[1].strip()
+    else:
+        sam = raw
+
+    escaped = escape_filter_chars(sam)
+    search_filter = (
+        f"(&(objectCategory=person)(objectClass=user)"
+        f"(|(sAMAccountName={escaped})(userPrincipalName={escaped})))"
+    )
+    search_bases = settings.AD_ALLOWED_OUS or [settings.AD_BASE_DN]
+    excluded_patterns = [p.lower() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
+
+    try:
+        conn = _create_ldap_connection()
+        found_entry = None
+        for base_dn in search_bases:
+            conn.search(
+                search_base=base_dn,
+                search_filter=search_filter,
+                attributes=AD_USER_ATTRIBUTES,
+                size_limit=1,
+            )
+            if conn.entries:
+                e = conn.entries[0]
+                found_entry = {attr: e[attr].value for attr in AD_USER_ATTRIBUTES if attr in e}
+                break
+        conn.unbind()
+
+        if not found_entry:
+            return None
+
+        user_dn = str(found_entry.get("distinguishedName") or "").strip()
+        if not user_dn:
+            return None
+        if excluded_patterns and any(pat in user_dn.lower() for pat in excluded_patterns):
+            return None
+        if not _is_uac_enabled(found_entry.get("userAccountControl", 512)):
+            return None
+
+        # Właściwe uwierzytelnienie hasłem domenowym przez LDAPS bind
+        server = _build_ldap_server()
+        user_conn = ldap3.Connection(
+            server,
+            user=user_dn,
+            password=password,
+            auto_bind=True,
+            receive_timeout=10,
+        )
+        user_conn.unbind()
+
+        # Aktualizacja lokalnego profilu i mapowań OU/grup (bez zapisu hasła!)
+        _process_ad_entry(found_entry, settings.AD_SOURCE_DOMAIN)
+        norm_sam = (found_entry.get("sAMAccountName") or sam).strip()
+        return User.objects.filter(username__iexact=norm_sam, is_active=True).first()
+    except Exception:
+        return None
 
 
 def get_ad_config_status() -> dict:

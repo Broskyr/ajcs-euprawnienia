@@ -64,6 +64,14 @@ def login_view(request):
         )
 
     user = authenticate(request, username=username, password=password)
+    auth_method = "LOCAL"
+    if user is None and getattr(settings, "AD_ENABLED", False):
+        from apps.integrations.ad_service import authenticate_ad_user
+
+        user = authenticate_ad_user(username, password)
+        if user is not None:
+            auth_method = "AD_LDAPS"
+
     if user is None or not user.is_active:
         cache.set(rl_key, attempts + 1, settings.LOGIN_RATE_LIMIT_WINDOW_SECONDS)
         log_audit_event(
@@ -94,13 +102,14 @@ def login_view(request):
         )
 
     cache.delete(rl_key)
-    login(request, user)
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     log_audit_event(
         action="LOGIN_SUCCESS",
         actor=user,
         object_type="Auth",
         object_id=str(user.id),
         result="SUCCESS",
+        metadata={"auth_method": auth_method},
         request=request,
     )
     return Response(UserMeSerializer(user).data)
