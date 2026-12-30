@@ -18,6 +18,7 @@ import { SystemsPage } from './pages/SystemsPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { IntegrationsPage } from './pages/IntegrationsPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -61,6 +62,7 @@ export function App() {
               <Route path="documents" element={<DocumentsPage />} />
               <Route path="documents/verify/:token" element={<DocumentsPage />} />
               <Route path="audit" element={<AuditLogPage />} />
+              <Route path="integrations" element={<IntegrationsPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

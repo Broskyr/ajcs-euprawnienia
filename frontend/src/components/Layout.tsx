@@ -13,6 +13,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Plug,
   Server,
   Settings,
   ShieldCheck,
@@ -80,6 +81,12 @@ export const Layout: React.FC = () => {
       label: 'Dziennik audytowy',
       icon: History,
       visible: hasRole('AUDITOR'),
+    },
+    {
+      to: '/integrations',
+      label: 'Integracje i import',
+      icon: Plug,
+      visible: Boolean(user?.is_superadmin),
     },
     {
       to: '/settings',

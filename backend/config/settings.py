@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     "apps.requests_workflow",
     "apps.entitlements",
     "apps.documents",
+    "apps.integrations",
 ]
 
 MIDDLEWARE = [
@@ -221,8 +222,36 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
-# Parametry przyszłej integracji Active Directory (Etap 2)
+# Integracja Active Directory / LDAPS (Etap 2 – sekrety wyłącznie ze zmiennych środowiskowych)
 AD_ENABLED = os.environ.get("AD_ENABLED", "false").lower() in ("1", "true", "yes")
 AD_SERVER_URI = os.environ.get("AD_SERVER_URI", "")
 AD_BASE_DN = os.environ.get("AD_BASE_DN", "")
+AD_SOURCE_DOMAIN = os.environ.get("AD_SOURCE_DOMAIN", "kppsp-oswiecim.local")
+AD_ALLOWED_OUS = [
+    ou.strip()
+    for ou in os.environ.get("AD_ALLOWED_OUS", "").split(";")
+    if ou.strip()
+]
+AD_BIND_DN = os.environ.get("AD_BIND_DN", "")
+AD_BIND_PASSWORD = os.environ.get("AD_BIND_PASSWORD", "")
 AD_CA_CERT_PATH = os.environ.get("AD_CA_CERT_PATH", "")
+AD_VERIFY_TLS = os.environ.get("AD_VERIFY_TLS", "true").lower() in ("1", "true", "yes")
+AD_SYNC_INTERVAL_MINUTES = int(os.environ.get("AD_SYNC_INTERVAL_MINUTES", "60"))
+
+# Powiadomienia e-mail / SMTP (Etap 2)
+SMTP_ENABLED = os.environ.get("SMTP_ENABLED", "false").lower() in ("1", "true", "yes")
+EMAIL_BACKEND = (
+    "django.core.mail.backends.smtp.EmailBackend"
+    if SMTP_ENABLED
+    else "django.core.mail.backends.console.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() in ("1", "true", "yes")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() in ("1", "true", "yes")
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", "eUprawnienia <euprawnienia@kppsp-oswiecim.local>"
+)
