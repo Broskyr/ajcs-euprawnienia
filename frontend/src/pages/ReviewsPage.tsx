@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Plus } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { PaginatedResponse, SystemCatalog } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 
 interface ReviewItem {
   id: string;
@@ -28,10 +30,15 @@ interface ReviewEnt {
 }
 
 export const ReviewsPage: React.FC = () => {
+  const { user, hasRole } = useAuth();
+  const canCreate = Boolean(user?.is_superadmin || hasRole('SYSTEM_OWNER'));
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [systems, setSystems] = useState<SystemCatalog[]>([]);
   const [activeReview, setActiveReview] = useState<ReviewItem | null>(null);
   const [ents, setEnts] = useState<ReviewEnt[]>([]);
   const [msg, setMsg] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({ system: '', title: '', due_date: '' });
 
   const loadReviews = () => {
     apiRequest<ReviewItem[]>('/reviews/').then(setReviews).catch(() => {});
@@ -39,7 +46,23 @@ export const ReviewsPage: React.FC = () => {
 
   useEffect(() => {
     loadReviews();
-  }, []);
+    if (canCreate) {
+      apiRequest<PaginatedResponse<SystemCatalog>>('/systems/?is_active=true')
+        .then((r) => setSystems(r.results || []))
+        .catch(() => {});
+    }
+  }, [canCreate]);
+
+  const createReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await apiRequest('/reviews/', {
+      method: 'POST',
+      body: JSON.stringify({ system: form.system, title: form.title.trim(), due_date: form.due_date }),
+    });
+    setForm({ system: '', title: '', due_date: '' });
+    setCreateOpen(false);
+    loadReviews();
+  };
 
   const openReview = async (rev: ReviewItem) => {
     setActiveReview(rev);
@@ -65,13 +88,20 @@ export const ReviewsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <ClipboardCheck className="w-6 h-6 text-psp-red" /> Okresowe przeglądy uprawnień
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Recertyfikacja dostępów przez właścicieli systemów. Skierowanie do odebrania automatycznie tworzy wniosek.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <ClipboardCheck className="w-6 h-6 text-psp-red" /> Okresowe przeglądy uprawnień
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Recertyfikacja dostępów przez właścicieli systemów. Skierowanie do odebrania automatycznie tworzy wniosek.
+          </p>
+        </div>
+        {canCreate && (
+          <button onClick={() => setCreateOpen(true)} className="btn-primary text-xs">
+            <Plus className="w-4 h-4" /> Nowy przegląd
+          </button>
+        )}
       </div>
 
       {msg && (
@@ -146,6 +176,33 @@ export const ReviewsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form onSubmit={createReview} className="card max-w-md w-full p-6 space-y-4">
+            <h2 className="text-lg font-bold">Uruchom nowy przegląd uprawnień</h2>
+            <div>
+              <label className="block text-xs font-semibold mb-1">System *</label>
+              <select required className="input-field" value={form.system} onChange={(e) => setForm({ ...form, system: e.target.value })}>
+                <option value="">Wybierz system...</option>
+                {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Nazwa / tytuł przeglądu</label>
+              <input className="input-field" placeholder="np. Przegląd półroczny EZD" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Termin zakończenia *</label>
+              <input required type="date" className="input-field" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCreateOpen(false)} className="btn-secondary text-xs">Anuluj</button>
+              <button type="submit" className="btn-primary text-xs">Utwórz przegląd</button>
+            </div>
+          </form>
         </div>
       )}
     </div>

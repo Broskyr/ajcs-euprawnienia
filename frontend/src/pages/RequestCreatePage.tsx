@@ -12,10 +12,17 @@ interface ItemDraft {
   item_notes: string;
 }
 
+interface JobProfileOption {
+  id: string;
+  name: string;
+  items: { system: string; system_role: string }[];
+}
+
 export const RequestCreatePage: React.FC = () => {
   const navigate = useNavigate();
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [systems, setSystems] = useState<SystemCatalog[]>([]);
+  const [profiles, setProfiles] = useState<JobProfileOption[]>([]);
   const [subjectUser, setSubjectUser] = useState('');
   const [requestType, setRequestType] = useState('GRANT');
   const [justification, setJustification] = useState('');
@@ -31,11 +38,27 @@ export const RequestCreatePage: React.FC = () => {
     Promise.all([
       apiRequest<PaginatedResponse<UserSummary>>('/users/?is_active=true'),
       apiRequest<PaginatedResponse<SystemCatalog>>('/systems/?is_active=true'),
-    ]).then(([uRes, sRes]) => {
+      apiRequest<JobProfileOption[]>('/job-profiles/').catch(() => []),
+    ]).then(([uRes, sRes, pRes]) => {
       setUsers(uRes.results || []);
       setSystems(sRes.results || []);
+      setProfiles(pRes || []);
     });
   }, []);
+
+  const applyProfile = (profileId: string) => {
+    const prof = profiles.find((p) => p.id === profileId);
+    if (!prof || prof.items.length === 0) return;
+    setItems(
+      prof.items.map((pi) => ({
+        system: pi.system,
+        system_role: pi.system_role,
+        operation_type: requestType,
+        valid_until: '',
+        item_notes: `Z profilu: ${prof.name}`,
+      }))
+    );
+  };
 
   const updateItem = (idx: number, patch: Partial<ItemDraft>) => {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
@@ -163,11 +186,30 @@ export const RequestCreatePage: React.FC = () => {
         </div>
 
         <div className="card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold">2. Pozycje wniosku (systemy i role)</h2>
-            <button type="button" onClick={addItem} className="btn-secondary text-xs">
-              <Plus className="w-3.5 h-3.5" /> Dodaj pozycję
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {profiles.length > 0 && (
+                <select
+                  className="input-field w-auto text-xs py-1.5"
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) applyProfile(e.target.value);
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">Wczytaj z profilu stanowiskowego...</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.items.length})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" onClick={addItem} className="btn-secondary text-xs">
+                <Plus className="w-3.5 h-3.5" /> Dodaj pozycję
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">

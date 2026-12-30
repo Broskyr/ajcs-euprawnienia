@@ -153,6 +153,28 @@ class UserViewSet(viewsets.ModelViewSet):
             q |= Q(subject_requests__items__system_id__in=(owned_sys_ids | admin_sys_ids))
         return base.filter(q).distinct()
 
+    def perform_create(self, serializer):
+        obj = serializer.save()
+        raw_pw = (self.request.data.get("password") or "").strip()
+        if raw_pw:
+            obj.set_password(raw_pw)
+        else:
+            obj.set_unusable_password()
+        if not obj.display_name:
+            obj.display_name = f"{obj.first_name} {obj.last_name}".strip() or obj.username
+        obj.save()
+        default_role = Role.objects.filter(code=Role.CODE_USER).first()
+        if default_role:
+            RoleAssignment.objects.get_or_create(user=obj, role=default_role)
+        log_audit_event(
+            action="USER_CREATED",
+            actor=self.request.user,
+            object_type="User",
+            object_id=str(obj.id),
+            metadata={"username": obj.username, "is_active": obj.is_active},
+            request=self.request,
+        )
+
     def perform_update(self, serializer):
         obj = serializer.save()
         log_audit_event(

@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from .views import (
     AccessReviewViewSet,
+    JobProfileItemViewSet,
     JobProfileViewSet,
     SubstitutionViewSet,
     matrix_export_view,
@@ -14,6 +15,7 @@ from .views import (
 
 router = DefaultRouter()
 router.register("job-profiles", JobProfileViewSet, basename="job-profiles")
+router.register("job-profile-items", JobProfileItemViewSet, basename="job-profile-items")
 router.register("substitutions", SubstitutionViewSet, basename="substitutions")
 router.register("reviews", AccessReviewViewSet, basename="reviews")
 

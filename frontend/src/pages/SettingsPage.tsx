@@ -4,10 +4,19 @@ import { AppSetting } from '../types';
 
 export const SettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<AppSetting[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
 
   const load = () => {
-    apiRequest<AppSetting[]>('/settings/').then(setSettings);
+    apiRequest<AppSetting[]>('/settings/').then((list) => {
+      setSettings(list);
+      const d: Record<string, string> = {};
+      list.forEach((s) => {
+        if ('seconds' in s.value) d[s.key] = String(s.value.seconds);
+        if ('days' in s.value) d[s.key] = String(s.value.days);
+      });
+      setDrafts(d);
+    });
   };
 
   useEffect(() => {
@@ -21,6 +30,17 @@ export const SettingsPage: React.FC = () => {
       body: JSON.stringify({ value: { enabled: !current } }),
     });
     setMsg(`Zaktualizowano ustawienie: ${s.key}`);
+    load();
+  };
+
+  const saveNumberSetting = async (s: AppSetting, field: 'seconds' | 'days') => {
+    const val = Number(drafts[s.key]);
+    if (!Number.isFinite(val) || val < 1) return;
+    await apiRequest(`/settings/${s.key}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ value: { [field]: Math.round(val) } }),
+    });
+    setMsg(`Zapisano wartość dla: ${s.key}`);
     load();
   };
 
@@ -41,12 +61,12 @@ export const SettingsPage: React.FC = () => {
 
       <div className="card divide-y divide-slate-200 dark:divide-slate-800">
         {settings.map((s) => (
-          <div key={s.key} className="p-5 flex items-center justify-between gap-4">
-            <div>
+          <div key={s.key} className="p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-[220px] flex-1">
               <div className="font-mono text-sm font-semibold">{s.key}</div>
               <div className="text-xs text-slate-500 mt-0.5">{s.description}</div>
               <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                Wartość: <code className="font-mono">{JSON.stringify(s.value)}</code>
+                Aktualna wartość: <code className="font-mono">{JSON.stringify(s.value)}</code>
               </div>
             </div>
             {'enabled' in s.value && (
@@ -54,17 +74,36 @@ export const SettingsPage: React.FC = () => {
                 {s.value.enabled ? 'Wyłącz' : 'Włącz'}
               </button>
             )}
+            {'seconds' in s.value && (
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="number"
+                  min={60}
+                  className="input-field w-28 text-xs"
+                  value={drafts[s.key] || ''}
+                  onChange={(e) => setDrafts((p) => ({ ...p, [s.key]: e.target.value }))}
+                />
+                <button onClick={() => saveNumberSetting(s, 'seconds')} className="btn-primary text-xs">
+                  Zapisz
+                </button>
+              </div>
+            )}
+            {'days' in s.value && (
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="number"
+                  min={1}
+                  className="input-field w-24 text-xs"
+                  value={drafts[s.key] || ''}
+                  onChange={(e) => setDrafts((p) => ({ ...p, [s.key]: e.target.value }))}
+                />
+                <button onClick={() => saveNumberSetting(s, 'days')} className="btn-primary text-xs">
+                  Zapisz
+                </button>
+              </div>
+            )}
           </div>
         ))}
-      </div>
-
-      <div className="card p-5 space-y-2">
-        <div className="text-sm font-semibold">Kolejne etapy wdrożenia</div>
-        <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1 list-disc pl-5">
-          <li>Etap 2: Integracja z Active Directory (LDAPS), synchronizacja użytkowników, SMTP oraz importer XLSX/CSV.</li>
-          <li>Etap 3: Interaktywna macierz uprawnień, okresowe przeglądy, profile stanowiskowe, zastępstwa, offboarding i raporty.</li>
-          <li>Etap 4: Konfiguracja produkcyjna <code>docker-compose.prod.yml</code> dla serwera <code>kp-oswiecim-docker</code> oraz backup/restore.</li>
-        </ul>
       </div>
     </div>
   );

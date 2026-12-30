@@ -19,9 +19,10 @@ from apps.requests_workflow.models import AccessRequest, Decision, RequestItem, 
 from apps.requests_workflow.state_machine import STATUS_PENDING_FULFILLMENT
 from apps.requests_workflow.views import _generate_request_number
 from apps.systems.models import SystemCatalog
-from .models import AccessReview, JobProfile, ReviewDecision, Substitution
+from .models import AccessReview, JobProfile, JobProfileItem, ReviewDecision, Substitution
 from .serializers import (
     AccessReviewSerializer,
+    JobProfileItemSerializer,
     JobProfileSerializer,
     ReviewDecisionSerializer,
     SubstitutionSerializer,
@@ -197,6 +198,14 @@ class JobProfileViewSet(viewsets.ModelViewSet):
     ).all()
     serializer_class = JobProfileSerializer
     permission_classes = [IsSuperAdminOrReadOnly]
+    pagination_class = None
+
+
+class JobProfileItemViewSet(viewsets.ModelViewSet):
+    queryset = JobProfileItem.objects.select_related("profile", "system", "system_role").all()
+    serializer_class = JobProfileItemSerializer
+    permission_classes = [IsSuperAdminOrReadOnly]
+    filterset_fields = ["profile", "system"]
     pagination_class = None
 
 
