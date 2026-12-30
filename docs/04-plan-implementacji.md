@@ -35,9 +35,11 @@
 - [x] Zaawansowane raporty (`/reports`) z podglądem i eksportem CSV/XLSX.
 - [x] Testy automatyczne backendu (`apps.lifecycle`).
 
-## Etap 4 – Przygotowanie produkcyjne (`kp-oswiecim-docker`)
+## Etap 4 – Przygotowanie produkcyjne (`kp-oswiecim-docker`) (zrealizowany)
 
-- `docker-compose.prod.yml` (brak wystawionego portu PostgreSQL, dedykowana sieć, limity zasobów, rotacja logów, HTTPS/wewnętrzne certyfikaty).
-- Skrypty kopii zapasowych i odtwarzania bazy + wolumenu dokumentów PDF (integracja z backupem na NAS).
-- Audyt bezpieczeństwa, testy wydajnościowe i pełny raport 26 scenariuszy akceptacyjnych.
-- Procedura aktualizacji i rollbacku.
+- [x] Audyt bezpieczeństwa i checklista (sekcja 22).
+- [x] Testy automatyczne (`apps.requests_workflow`, `apps.integrations`, `apps.lifecycle`) oraz raport 26 scenariuszy (`docs/06-raport-testow-i-bezpieczenstwa.md`).
+- [x] Skrypty kopii zapasowych i odtwarzania (`scripts/backup.sh`, `scripts/restore.sh`).
+- [x] Konfiguracja produkcyjna (`docker-compose.prod.yml`, `.env.prod.example`, `nginx/nginx.prod.conf`).
+- [x] Dokumentacja wdrożeniowa, aktualizacji i wycofania (`docs/05-wdrozenie-produkcyjne.md`).
+- [ ] Docelowe wdrożenie na `kp-oswiecim-docker` (wymaga odrębnej akceptacji użytkownika oraz testów LDAPS/SMTP/NAS w sieci służbowej).

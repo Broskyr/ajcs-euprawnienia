@@ -15,10 +15,15 @@ frontend/dist/
 
 # Environment & secrets
 .env
+.env.prod
 .env.local
 .env.*.local
 *.pem
 *.key
+*.crt
+certs/
+nginx/certs/
+backups/
 
 # Runtime data
 media/
