@@ -148,7 +148,13 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        base = User.objects.select_related("org_unit").prefetch_related("role_assignments__role")
+        base = User.objects.select_related("org_unit", "ad_identity").prefetch_related("role_assignments__role")
+        excluded_patterns = [p.strip() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
+        if excluded_patterns:
+            excl_q = Q()
+            for pat in excluded_patterns:
+                excl_q |= Q(ad_identity__distinguished_name__icontains=pat)
+            base = base.exclude(excl_q)
         if user.is_superadmin() or user.has_role(Role.CODE_AUDITOR):
             return base
         managed_org_ids = user.managed_org_unit_ids()

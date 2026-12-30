@@ -69,7 +69,15 @@ def _build_matrix_data(request):
     ent_status = request.query_params.get("status")
     system_id = request.query_params.get("system")
 
-    users_qs = User.objects.select_related("org_unit").all()
+    from django.conf import settings
+
+    users_qs = User.objects.select_related("org_unit", "ad_identity").all()
+    excluded_patterns = [p.strip() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
+    if excluded_patterns:
+        excl_q = Q()
+        for pat in excluded_patterns:
+            excl_q |= Q(ad_identity__distinguished_name__icontains=pat)
+        users_qs = users_qs.exclude(excl_q)
     if not (user.is_superadmin() or user.has_role(Role.CODE_AUDITOR)):
         managed = user.managed_org_unit_ids()
         if managed:
