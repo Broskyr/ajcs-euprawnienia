@@ -25,14 +25,15 @@
 - [x] Panel frontendowy **Integracje i import** (`/integrations`).
 - [x] Testy automatyczne backendu (`apps.integrations`).
 
-## Etap 3 – Zarządzanie cyklem życia dostępów
+## Etap 3 – Zarządzanie cyklem życia dostępów (zrealizowany)
 
-- Interaktywna macierz uprawnień z eksportem XLSX/PDF.
-- Okresowe przeglądy uprawnień (recertyfikacja).
-- Profile stanowiskowe.
-- Zastępstwa kierowników i właścicieli systemów.
-- Moduł offboardingu.
-- Zaawansowane raporty (12 zestawień z filtrowaniem i eksportem).
+- [x] Interaktywna macierz uprawnień (`/matrix`) z filtrowaniem, podglądem szczegółów komórki i eksportem XLSX/CSV.
+- [x] Okresowe przeglądy uprawnień / recertyfikacja (`/reviews`) z decyzjami właściciela i automatycznym tworzeniem wniosku o odebranie.
+- [x] Profile stanowiskowe (`/profiles`) z 6 przykładowymi profilami demo.
+- [x] Zastępstwa kierowników i właścicieli systemów (`/substitutions`).
+- [x] Moduł offboardingu (`/offboarding`) z inicjowaniem zbiorczego odebrania (`BULK_REVOKE`).
+- [x] Zaawansowane raporty (`/reports`) z podglądem i eksportem CSV/XLSX.
+- [x] Testy automatyczne backendu (`apps.lifecycle`).
 
 ## Etap 4 – Przygotowanie produkcyjne (`kp-oswiecim-docker`)
 

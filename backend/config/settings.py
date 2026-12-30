@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.entitlements",
     "apps.documents",
     "apps.integrations",
+    "apps.lifecycle",
 ]
 
 MIDDLEWARE = [

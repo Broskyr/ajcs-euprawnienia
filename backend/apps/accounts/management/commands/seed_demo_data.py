@@ -463,4 +463,56 @@ class Command(BaseCommand):
                 metadata={"users": User.objects.count(), "systems": SystemCatalog.objects.count()},
             )
 
+        # 8. Etap 3: Profile stanowiskowe, przegląd okresowy i zastępstwo (idempotentnie)
+        from apps.lifecycle.models import AccessReview, JobProfile, JobProfileItem, Substitution
+
+        if not JobProfile.objects.exists():
+            profiles_def = [
+                ("Dyżurny SKKP", "Sugerowany zestaw dostępów dla stanowiska dyżurnego SKKP.", [
+                    ("AD", "USER"), ("SWD-PSP", "DISPATCHER"), ("MAIL", "MAILBOX"), ("FILES", "RW_UNIT"),
+                ]),
+                ("Dowódca zmiany", "Sugerowane uprawnienia dla dowódcy zmiany w JRG.", [
+                    ("AD", "USER"), ("MAIL", "MAILBOX"), ("EZD", "EMPLOYEE"), ("GLPI", "REQUESTER"),
+                ]),
+                ("Dowódca JRG", "Rozszerzony zestaw kierowniczy dla dowódcy JRG.", [
+                    ("AD", "USER"), ("MAIL", "MAILBOX"), ("EZD", "MANAGER"), ("SWD-PSP", "VIEWER"),
+                ]),
+                ("Pracownik administracyjny", "Standardowy zestaw biurowy.", [
+                    ("AD", "USER"), ("MAIL", "MAILBOX"), ("EZD", "EMPLOYEE"), ("FILES", "RO_PUBLIC"),
+                ]),
+                ("Pracownik kwatermistrzostwa", "Zestaw dla Wydziału Kwatermistrzowsko-Technicznego.", [
+                    ("AD", "USER"), ("MAIL", "MAILBOX"), ("OGIER", "EDITOR"), ("SNIPE-IT", "VIEWER"),
+                ]),
+                ("Administrator IT", "Sugerowane role techniczne (wymagają pełnej ścieżki akceptacji!).", [
+                    ("AD", "HELP_DESK"), ("GLPI", "TECH"), ("SNIPE-IT", "ASSET_MANAGER"), ("WAZUH", "ANALYST"),
+                ]),
+            ]
+            for pname, pdesc, plist in profiles_def:
+                jp = JobProfile.objects.create(name=pname, description=pdesc)
+                for scode, rcode in plist:
+                    if (scode, rcode) in sys_roles:
+                        JobProfileItem.objects.create(
+                            profile=jp, system=systems[scode], system_role=sys_roles[(scode, rcode)]
+                        )
+
+        if not AccessReview.objects.exists():
+            AccessReview.objects.create(
+                system=systems["SWD-PSP"],
+                owner=u_owner,
+                title=f"Przegląd okresowy SWD PSP ({today.year})",
+                due_date=today + timedelta(days=14),
+            )
+
+        if not Substitution.objects.exists():
+            Substitution.objects.create(
+                principal=u_mgr_jrg,
+                deputy=u_mgr_op,
+                scope_type="ORG_MANAGER",
+                org_unit=ou_jrg,
+                start_date=today,
+                end_date=today + timedelta(days=14),
+                reason="Zastępstwo planowane na czas urlopu (demo)",
+                created_by=u_super,
+            )
+
         self.stdout.write(self.style.SUCCESS("[seed_demo_data] Dane demonstracyjne gotowe."))

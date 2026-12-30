@@ -26,7 +26,7 @@ sys.exit(1)
 EOF
 
 echo "[eUprawnienia] Generowanie brakujących migracji (jeśli istnieją)..."
-python manage.py makemigrations core audit organization accounts systems requests_workflow entitlements documents integrations --noinput
+python manage.py makemigrations core audit organization accounts systems requests_workflow entitlements documents integrations lifecycle --noinput
 
 echo "[eUprawnienia] Wykonywanie migracji bazy danych..."
 python manage.py migrate --noinput

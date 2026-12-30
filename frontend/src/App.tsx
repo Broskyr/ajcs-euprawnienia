@@ -19,6 +19,12 @@ import { DocumentsPage } from './pages/DocumentsPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
+import { MatrixPage } from './pages/MatrixPage';
+import { ReviewsPage } from './pages/ReviewsPage';
+import { ProfilesPage } from './pages/ProfilesPage';
+import { SubstitutionsPage } from './pages/SubstitutionsPage';
+import { OffboardingPage } from './pages/OffboardingPage';
+import { ReportsPage } from './pages/ReportsPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -56,6 +62,12 @@ export function App() {
               <Route path="approvals" element={<ApprovalsPage />} />
               <Route path="fulfillments" element={<FulfillmentsPage />} />
               <Route path="entitlements" element={<EntitlementsPage />} />
+              <Route path="matrix" element={<MatrixPage />} />
+              <Route path="reviews" element={<ReviewsPage />} />
+              <Route path="profiles" element={<ProfilesPage />} />
+              <Route path="substitutions" element={<SubstitutionsPage />} />
+              <Route path="offboarding" element={<OffboardingPage />} />
+              <Route path="reports" element={<ReportsPage />} />
               <Route path="users" element={<UsersPage />} />
               <Route path="organization" element={<OrgStructurePage />} />
               <Route path="systems" element={<SystemsPage />} />
