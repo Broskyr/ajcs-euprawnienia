@@ -238,6 +238,9 @@ AD_EXCLUDED_OUS = [
     for ou in os.environ.get("AD_EXCLUDED_OUS", "").split(";")
     if ou.strip()
 ]
+# Automatyczne budowanie struktury organizacyjnej na podstawie OU z Active Directory
+AD_SYNC_ORG_UNITS = os.environ.get("AD_SYNC_ORG_UNITS", "true").lower() in ("1", "true", "yes")
+AD_ORG_BASE_OU = os.environ.get("AD_ORG_BASE_OU", "")
 AD_BIND_DN = os.environ.get("AD_BIND_DN", "")
 AD_BIND_PASSWORD = os.environ.get("AD_BIND_PASSWORD", "")
 AD_CA_CERT_PATH = os.environ.get("AD_CA_CERT_PATH", "")

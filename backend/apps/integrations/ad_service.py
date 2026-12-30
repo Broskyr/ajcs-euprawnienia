@@ -233,9 +233,106 @@ def _alert_admins_about_disabled_user(user: User, reason: str):
         )
 
 
+def _make_unique_short_name(ou_name: str, ou_dn: str) -> str:
+    import hashlib
+    import re
+
+    clean = re.sub(r"[^A-Za-z0-9ĄĆĘŁŃÓŚŹŻąćęłńóśźż_-]+", "-", ou_name.strip()).strip("-").upper()
+    if not clean:
+        clean = "OU"
+    candidate = clean[:50]
+    existing = OrganizationalUnit.objects.filter(short_name=candidate).first()
+    if not existing or existing.ad_ou_dn.lower() == ou_dn.lower():
+        return candidate
+    suffix = hashlib.sha1(ou_dn.lower().encode("utf-8")).hexdigest()[:6].upper()
+    return f"{clean[:43]}-{suffix}"
+
+
+def _sync_org_units(conn, search_bases: list[str], excluded_patterns: list[str]) -> int:
+    """
+    Pobiera OU z Active Directory pod wskazanymi search_bases (np. PJ, PT, PO, PR -> SKKP, PZ),
+    pomija wykluczone OU (np. OU=Emeryci) i buduje hierarchię OrganizationalUnit.
+    Nie nadpisuje ręcznie zmienionych nazw komórek.
+    """
+    found: dict[str, dict] = {}
+    for base_dn in search_bases:
+        if not base_dn:
+            continue
+        conn.search(
+            search_base=base_dn,
+            search_filter="(objectClass=organizationalUnit)",
+            attributes=["ou", "name", "distinguishedName"],
+            paged_size=500,
+        )
+        for e in conn.entries:
+            ou_dn = str(e["distinguishedName"].value or "").strip() if "distinguishedName" in e else ""
+            if not ou_dn:
+                continue
+            dn_lower = ou_dn.lower()
+            if excluded_patterns and any(pat in dn_lower for pat in excluded_patterns):
+                continue
+            # Pomijamy sam węzeł bazowy (search_base), aby komórki tego samego poziomu (PJ, PT, PO, PR, PZ)
+            # były bezpośrednio jako korzenie lub pod jedną nadrzędną komórką jeśli ją dodasz ręcznie.
+            if dn_lower == base_dn.lower():
+                continue
+            ou_name = ""
+            if "ou" in e and e["ou"].value:
+                val = e["ou"].value
+                ou_name = str(val[0] if isinstance(val, list) else val).strip()
+            elif "name" in e and e["name"].value:
+                ou_name = str(e["name"].value).strip()
+            if not ou_name:
+                first = ou_dn.split(",", 1)[0]
+                ou_name = first.split("=", 1)[1].strip() if "=" in first else first.strip()
+            found[dn_lower] = {"dn": ou_dn, "name": ou_name}
+
+    # Sortowanie od najpłytszych (najkrótsze DN) do najgłębszych (np. PR przed SKKP)
+    sorted_ous = sorted(found.values(), key=lambda x: len(x["dn"]))
+    dn_to_obj: dict[str, OrganizationalUnit] = {
+        ou.ad_ou_dn.lower(): ou
+        for ou in OrganizationalUnit.objects.exclude(ad_ou_dn="")
+    }
+    created_count = 0
+
+    for item in sorted_ous:
+        ou_dn = item["dn"]
+        dn_lower = ou_dn.lower()
+        parts = ou_dn.split(",", 1)
+        parent_dn_lower = parts[1].strip().lower() if len(parts) > 1 else ""
+        parent_obj = dn_to_obj.get(parent_dn_lower)
+
+        existing = dn_to_obj.get(dn_lower)
+        if existing:
+            changed = False
+            if parent_obj and existing.parent_id != parent_obj.id:
+                existing.parent = parent_obj
+                changed = True
+            if changed:
+                existing.save(update_fields=["parent", "updated_at"])
+            continue
+
+        short_name = _make_unique_short_name(item["name"], ou_dn)
+        obj = OrganizationalUnit.objects.create(
+            name=item["name"][:200],
+            short_name=short_name,
+            parent=parent_obj,
+            ad_ou_dn=ou_dn[:500],
+            is_active=True,
+        )
+        dn_to_obj[dn_lower] = obj
+        created_count += 1
+
+    return created_count
+
+
 def _map_ou_by_dn(dn: str):
+    """Dopasowuje najgłębsze (najdłuższe) pasujące ad_ou_dn (np. SKKP przed PR)."""
     dn_lower = (dn or "").lower()
-    for ou in OrganizationalUnit.objects.filter(is_active=True).exclude(ad_ou_dn=""):
+    candidates = list(
+        OrganizationalUnit.objects.filter(is_active=True).exclude(ad_ou_dn="")
+    )
+    candidates.sort(key=lambda o: len(o.ad_ou_dn), reverse=True)
+    for ou in candidates:
         if ou.ad_ou_dn.lower() in dn_lower:
             return ou
     return None
@@ -386,6 +483,8 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
     )
 
     try:
+        excluded_patterns = [p.lower() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
+        org_units_created = 0
         entries: list[dict] = []
         if use_demo_sim:
             # Fikcyjne dane testowe wyłącznie do demonstracji działania synchronizacji w dev
@@ -424,6 +523,13 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
                 raise RuntimeError("Integracja Active Directory jest wyłączona (AD_ENABLED=false).")
             conn = _create_ldap_connection()
             search_bases = settings.AD_ALLOWED_OUS or [settings.AD_BASE_DN]
+
+            # Automatyczna synchronizacja struktury organizacyjnej z OU
+            if getattr(settings, "AD_SYNC_ORG_UNITS", True):
+                org_base = getattr(settings, "AD_ORG_BASE_OU", "").strip()
+                ou_bases = [org_base] if org_base else search_bases
+                org_units_created = _sync_org_units(conn, ou_bases, excluded_patterns)
+
             ldap_filter = "(&(objectCategory=person)(objectClass=user))"
             if mode == "INCREMENTAL":
                 last_ok = (
@@ -451,7 +557,6 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
                     entries.append(d)
             conn.unbind()
 
-        excluded_patterns = [p.lower() for p in getattr(settings, "AD_EXCLUDED_OUS", []) if p.strip()]
         created = updated = disabled = excluded = errors = 0
         for ent in entries:
             dn_lower = str(ent.get("distinguishedName") or "").lower()
@@ -480,6 +585,7 @@ def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
             "updated": updated,
             "disabled": disabled,
             "excluded": excluded,
+            "org_units_created": org_units_created,
             "errors": errors,
         }
         sync.finished_at = timezone.now()
