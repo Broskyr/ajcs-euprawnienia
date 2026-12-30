@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { AccessRequest, PaginatedResponse, SystemCatalog, UserSummary } from '../types';
@@ -20,16 +20,22 @@ interface JobProfileOption {
 
 export const RequestCreatePage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const qType = searchParams.get('request_type') || 'GRANT';
+  const qUser = searchParams.get('subject_user') || '';
+  const qSys = searchParams.get('system') || '';
+  const qRole = searchParams.get('system_role') || '';
+
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [systems, setSystems] = useState<SystemCatalog[]>([]);
   const [profiles, setProfiles] = useState<JobProfileOption[]>([]);
-  const [subjectUser, setSubjectUser] = useState('');
-  const [requestType, setRequestType] = useState('GRANT');
+  const [subjectUser, setSubjectUser] = useState(qUser);
+  const [requestType, setRequestType] = useState(qType);
   const [justification, setJustification] = useState('');
   const [notes, setNotes] = useState('');
   const [submitImmediately, setSubmitImmediately] = useState(true);
   const [items, setItems] = useState<ItemDraft[]>([
-    { system: '', system_role: '', operation_type: 'GRANT', valid_until: '', item_notes: '' },
+    { system: qSys, system_role: qRole, operation_type: qType, valid_until: '', item_notes: '' },
   ]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);

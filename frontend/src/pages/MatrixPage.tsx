@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Download, Search } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { OrganizationalUnit, PaginatedResponse } from '../types';
@@ -6,6 +7,7 @@ import { StatusBadge } from '../components/StatusBadge';
 
 interface MatrixCellEntry {
   id: string;
+  role_id: string;
   role_name: string;
   is_privileged: boolean;
   status: string;
@@ -36,7 +38,7 @@ export const MatrixPage: React.FC = () => {
   const [orgUnit, setOrgUnit] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [selected, setSelected] = useState<{ user: string; system: string; entries: MatrixCellEntry[] } | null>(null);
+  const [selected, setSelected] = useState<{ userId: string; user: string; systemId: string; system: string; entries: MatrixCellEntry[] } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -150,7 +152,7 @@ export const MatrixPage: React.FC = () => {
                         <td key={sys.id} className="table-cell text-center p-1.5">
                           {entries.length > 0 ? (
                             <button
-                              onClick={() => setSelected({ user: row.display_name, system: sys.name, entries })}
+                              onClick={() => setSelected({ userId: row.user_id, user: row.display_name, systemId: sys.id, system: sys.name, entries })}
                               className={`w-full px-2 py-1 rounded text-[11px] font-semibold hover:opacity-80 transition ${cellColor(entries)}`}
                             >
                               {entries.length === 1 ? entries[0].role_name : `${entries.length} role`}
@@ -189,6 +191,20 @@ export const MatrixPage: React.FC = () => {
                   <div><strong>Konto:</strong> {e.account_identifier || '—'}</div>
                   <div><strong>Nadano:</strong> {e.granted_at} | <strong>Ważne do:</strong> {e.valid_until || 'Bezterminowo'}</div>
                   <div><strong>Podstawa:</strong> {e.request_number || e.grant_basis || '—'}</div>
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    <Link
+                      to={`/requests/new?subject_user=${selected.userId}&request_type=MODIFY&system=${selected.systemId}&system_role=${e.role_id}`}
+                      className="btn-secondary text-[11px] px-2.5 py-1"
+                    >
+                      Wniosek o zmianę
+                    </Link>
+                    <Link
+                      to={`/requests/new?subject_user=${selected.userId}&request_type=REVOKE&system=${selected.systemId}&system_role=${e.role_id}`}
+                      className="btn-primary text-[11px] px-2.5 py-1"
+                    >
+                      Wniosek o odebranie
+                    </Link>
+                  </div>
                 </div>
               ))}
             </div>

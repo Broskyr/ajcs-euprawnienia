@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Download, FileText, RotateCcw, Send, Wrench, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Edit3, FileText, RotateCcw, Send, Wrench, XCircle } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import { AccessRequest, RequestItem } from '../types';
+import { AccessRequest, PaginatedResponse, RequestItem, SystemCatalog } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,11 +11,18 @@ export const RequestDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [req, setReq] = useState<AccessRequest | null>(null);
+  const [systems, setSystems] = useState<SystemCatalog[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [notesByItem, setNotesByItem] = useState<Record<string, string>>({});
   const [acctByItem, setAcctByItem] = useState<Record<string, string>>({});
+  const [reviseOpen, setReviseOpen] = useState(false);
+  const [reviseForm, setReviseForm] = useState({
+    justification: '',
+    change_reason: '',
+    items: [] as { system: string; system_role: string; operation_type: string; valid_until: string }[],
+  });
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -66,14 +73,40 @@ export const RequestDetailPage: React.FC = () => {
         <button onClick={() => navigate('/requests')} className="btn-secondary text-xs">
           <ArrowLeft className="w-3.5 h-3.5" /> Powrót do listy
         </button>
-        {req.aggregate_status === 'DRAFT' && (req.requester === user?.id || user?.is_superadmin) && (
-          <button
-            onClick={() => runAction(`/requests/${req.id}/submit/`, {}, 'Wniosek został złożony do akceptacji.')}
-            className="btn-primary"
-          >
-            <Send className="w-4 h-4" /> Złóż wniosek
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {req.aggregate_status === 'DRAFT' && (req.requester === user?.id || user?.is_superadmin) && (
+            <button
+              onClick={() => runAction(`/requests/${req.id}/submit/`, {}, 'Wniosek został złożony do akceptacji.')}
+              className="btn-primary text-xs"
+            >
+              <Send className="w-4 h-4" /> Złóż wniosek
+            </button>
+          )}
+          {['RETURNED', 'DRAFT'].includes(req.aggregate_status) && (req.requester === user?.id || user?.is_superadmin) && (
+            <button
+              onClick={() => {
+                apiRequest<PaginatedResponse<SystemCatalog>>('/systems/?is_active=true')
+                  .then((r) => setSystems(r.results || []))
+                  .catch(() => {});
+                const activeItems = (req.items || []).filter((i) => !['CANCELLED', 'REJECTED', 'FULFILLED'].includes(i.status));
+                setReviseForm({
+                  justification: req.justification || '',
+                  change_reason: '',
+                  items: (activeItems.length > 0 ? activeItems : req.items || []).map((i) => ({
+                    system: i.system,
+                    system_role: i.system_role,
+                    operation_type: i.operation_type,
+                    valid_until: i.valid_until || '',
+                  })),
+                });
+                setReviseOpen(true);
+              }}
+              className="btn-navy text-xs"
+            >
+              <Edit3 className="w-4 h-4" /> Popraw i utwórz nową wersję
+            </button>
+          )}
+        </div>
       </div>
 
       {actionError && (
@@ -353,6 +386,107 @@ export const RequestDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {reviseOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await runAction(
+                `/requests/${req.id}/revise/`,
+                {
+                  justification: reviseForm.justification,
+                  change_reason: reviseForm.change_reason || 'Korekta wniosku zwróconego do poprawy',
+                  items: reviseForm.items.map((it) => ({
+                    system: it.system,
+                    system_role: it.system_role,
+                    operation_type: it.operation_type,
+                    valid_until: it.valid_until || null,
+                  })),
+                },
+                'Utworzono nową wersję wniosku i przekazano do ponownej akceptacji.'
+              );
+              setReviseOpen(false);
+            }}
+            className="card max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4"
+          >
+            <h2 className="text-lg font-bold">Korekta wniosku {req.request_number} (nowa wersja v{req.current_version + 1})</h2>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Powód zmiany *</label>
+              <input
+                required
+                className="input-field"
+                placeholder="np. Uzupełniono datę ważności zgodnie z uwagą właściciela"
+                value={reviseForm.change_reason}
+                onChange={(e) => setReviseForm({ ...reviseForm, change_reason: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Uzasadnienie *</label>
+              <textarea
+                required
+                rows={2}
+                className="input-field"
+                value={reviseForm.justification}
+                onChange={(e) => setReviseForm({ ...reviseForm, justification: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-semibold">Pozycje nowej wersji</div>
+              {reviseForm.items.map((it, idx) => {
+                const roles = systems.find((s) => s.id === it.system)?.roles || [];
+                return (
+                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-3 rounded border border-slate-200 dark:border-slate-700">
+                    <select
+                      required
+                      className="input-field text-xs"
+                      value={it.system}
+                      onChange={(e) =>
+                        setReviseForm((p) => ({
+                          ...p,
+                          items: p.items.map((x, i) => (i === idx ? { ...x, system: e.target.value, system_role: '' } : x)),
+                        }))
+                      }
+                    >
+                      <option value="">System...</option>
+                      {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                    <select
+                      required
+                      className="input-field text-xs"
+                      value={it.system_role}
+                      onChange={(e) =>
+                        setReviseForm((p) => ({
+                          ...p,
+                          items: p.items.map((x, i) => (i === idx ? { ...x, system_role: e.target.value } : x)),
+                        }))
+                      }
+                    >
+                      <option value="">Rola...</option>
+                      {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </select>
+                    <input
+                      type="date"
+                      className="input-field text-xs"
+                      value={it.valid_until}
+                      onChange={(e) =>
+                        setReviseForm((p) => ({
+                          ...p,
+                          items: p.items.map((x, i) => (i === idx ? { ...x, valid_until: e.target.value } : x)),
+                        }))
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReviseOpen(false)} className="btn-secondary text-xs">Anuluj</button>
+              <button type="submit" className="btn-primary text-xs">Zapisz nową wersję</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

@@ -112,6 +112,7 @@ def _build_matrix_data(request):
         cell_map.setdefault(key, []).append(
             {
                 "id": str(ent.id),
+                "role_id": str(ent.system_role_id),
                 "role_name": ent.system_role.name,
                 "is_privileged": ent.system_role.is_privileged,
                 "status": ent.status,

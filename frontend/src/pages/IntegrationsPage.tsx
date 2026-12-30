@@ -56,12 +56,31 @@ interface ImportResult {
   errors: { row: number; error: string }[];
 }
 
+interface ADGroupMappingItem {
+  id: string;
+  ad_group_dn: string;
+  role: string;
+  role_name: string;
+  org_unit_short: string | null;
+  system_name: string | null;
+  is_active: boolean;
+}
+
+interface RoleDef {
+  id: string;
+  code: string;
+  name: string;
+}
+
 export const IntegrationsPage: React.FC = () => {
   const [tab, setTab] = useState<'ad' | 'smtp' | 'import'>('ad');
 
   // AD state
   const [adStatus, setAdStatus] = useState<ADStatus | null>(null);
   const [syncHistory, setSyncHistory] = useState<SyncHistoryItem[]>([]);
+  const [mappings, setMappings] = useState<ADGroupMappingItem[]>([]);
+  const [roles, setRoles] = useState<RoleDef[]>([]);
+  const [mappingForm, setMappingForm] = useState({ ad_group_dn: '', role: '' });
   const [adMsg, setAdMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [adBusy, setAdBusy] = useState(false);
 
@@ -83,6 +102,37 @@ export const IntegrationsPage: React.FC = () => {
     apiRequest<PaginatedResponse<SyncHistoryItem>>('/integrations/sync-history/')
       .then((res) => setSyncHistory(res.results || []))
       .catch(() => {});
+    apiRequest<ADGroupMappingItem[]>('/integrations/ad-group-mappings/')
+      .then((res) => setMappings(Array.isArray(res) ? res : []))
+      .catch(() => {});
+    apiRequest<RoleDef[]>('/roles/').then(setRoles).catch(() => {});
+  };
+
+  const handleAddMapping = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mappingForm.ad_group_dn.trim() || !mappingForm.role) return;
+    setAdMsg(null);
+    try {
+      await apiRequest('/integrations/ad-group-mappings/', {
+        method: 'POST',
+        body: JSON.stringify({
+          ad_group_dn: mappingForm.ad_group_dn.trim(),
+          role: mappingForm.role,
+          is_active: true,
+        }),
+      });
+      setMappingForm({ ad_group_dn: '', role: '' });
+      setAdMsg({ ok: true, text: 'Dodano mapowanie grupy AD na rolę.' });
+      loadAD();
+    } catch (err) {
+      setAdMsg({ ok: false, text: err instanceof Error ? err.message : 'Błąd zapisu mapowania.' });
+    }
+  };
+
+  const handleDeleteMapping = async (id: string) => {
+    if (!window.confirm('Usunąć to mapowanie grupy AD?')) return;
+    await apiRequest(`/integrations/ad-group-mappings/${id}/`, { method: 'DELETE' });
+    loadAD();
   };
 
   const loadSMTP = () => {
@@ -286,6 +336,65 @@ export const IntegrationsPage: React.FC = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <div className="card p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold">Mapowania grup AD → role aplikacji</h2>
+              <p className="text-xs text-slate-500">
+                Członkostwo w wskazanej grupie domenowej automatycznie przypisuje wybraną rolę aplikacyjną podczas synchronizacji AD.
+              </p>
+            </div>
+            <form onSubmit={handleAddMapping} className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <input
+                required
+                className="input-field font-mono text-xs md:col-span-2"
+                placeholder="DN grupy AD, np. CN=eUprawnienia-Audytor,OU=Grupy,DC=kppsp,DC=local"
+                value={mappingForm.ad_group_dn}
+                onChange={(e) => setMappingForm({ ...mappingForm, ad_group_dn: e.target.value })}
+              />
+              <div className="flex gap-2">
+                <select
+                  required
+                  className="input-field text-xs flex-1"
+                  value={mappingForm.role}
+                  onChange={(e) => setMappingForm({ ...mappingForm, role: e.target.value })}
+                >
+                  <option value="">Wybierz rolę...</option>
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+                <button type="submit" className="btn-primary text-xs shrink-0">
+                  Dodaj
+                </button>
+              </div>
+            </form>
+            <div className="space-y-2">
+              {mappings.length === 0 ? (
+                <div className="text-xs text-slate-500">Brak zdefiniowanych mapowań grup AD.</div>
+              ) : (
+                mappings.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded border border-slate-200 dark:border-slate-700 text-xs"
+                  >
+                    <div>
+                      <span className="font-mono">{m.ad_group_dn}</span>
+                      <span className="mx-2 text-slate-400">→</span>
+                      <strong>{m.role_name}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMapping(m.id)}
+                      className="text-red-600 hover:underline text-xs"
+                    >
+                      Usuń
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

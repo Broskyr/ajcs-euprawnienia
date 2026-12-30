@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { History, Search } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { Entitlement, PaginatedResponse } from '../types';
@@ -135,6 +135,22 @@ export const EntitlementsPage: React.FC = () => {
               <div><strong>Realizujący:</strong> {selected.fulfilled_by_name || '—'}</div>
               {selected.revoked_at && (
                 <div><strong>Odebrano:</strong> {selected.revoked_at} ({selected.revoke_basis})</div>
+              )}
+              {selected.status !== 'REVOKED' && (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Link
+                    to={`/requests/new?subject_user=${selected.user}&request_type=MODIFY&system=${selected.system}&system_role=${selected.system_role}`}
+                    className="btn-secondary text-xs px-3 py-1.5"
+                  >
+                    Wniosek o zmianę
+                  </Link>
+                  <Link
+                    to={`/requests/new?subject_user=${selected.user}&request_type=REVOKE&system=${selected.system}&system_role=${selected.system_role}`}
+                    className="btn-primary text-xs px-3 py-1.5"
+                  >
+                    Wniosek o odebranie
+                  </Link>
+                </div>
               )}
             </div>
             <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
