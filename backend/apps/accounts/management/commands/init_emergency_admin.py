@@ -12,16 +12,24 @@ class Command(BaseCommand):
         email = os.environ.get("EMERGENCY_ADMIN_EMAIL", "admin.lokalny@kppsp-oswiecim.local").strip()
         password = os.environ.get("EMERGENCY_ADMIN_PASSWORD", "").strip()
 
-        role, _ = Role.objects.get_or_create(
-            code=Role.CODE_SUPERADMIN,
-            defaults={
-                "name": Role.ROLE_LABELS[Role.CODE_SUPERADMIN],
-                "description": "Pełne zarządzanie aplikacją i konfiguracją.",
-            },
-        )
+        descriptions = {
+            Role.CODE_SUPERADMIN: "Pełne zarządzanie aplikacją, katalogami i ustawieniami.",
+            Role.CODE_ORG_MANAGER: "Składanie wniosków i podgląd uprawnień w podległej komórce.",
+            Role.CODE_SYSTEM_OWNER: "Akceptacja, odrzucanie i zwrot wniosków dla przypisanych systemów.",
+            Role.CODE_SYSTEM_ADMIN: "Realizacja nadania, modyfikacji i odebrania uprawnień.",
+            Role.CODE_AUDITOR: "Dostęp wyłącznie do odczytu oraz przegląd dziennika audytowego.",
+            Role.CODE_USER: "Podgląd własnych uprawnień i dotyczących użytkownika wniosków.",
+        }
+        roles = {}
+        for code, label in Role.ROLE_LABELS.items():
+            roles[code], _ = Role.objects.get_or_create(
+                code=code,
+                defaults={"name": label, "description": descriptions.get(code, "")},
+            )
+        role = roles[Role.CODE_SUPERADMIN]
 
         if User.objects.filter(username=username).exists():
-            self.stdout.write(f"[init_emergency_admin] Konto '{username}' już istnieje.")
+            self.stdout.write(f"[init_emergency_admin] Konto '{username}' już istnieje (wszystkie role RBAC zweryfikowane).")
             return
 
         if not password:
