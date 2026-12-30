@@ -6,7 +6,7 @@
 ## 1. Wymagania wstępne
 
 - System: Ubuntu Server z zainstalowanym Docker Engine i Docker Compose v2 (zarządzanie opcjonalnie przez Portainer CE).
-- Dostęp wyłącznie w sieci służbowej KP PSP Oświęcim (brak wystawiania aplikacji na publiczny internet).
+- Docelowy adres aplikacji: `https://euprawnienia-oswiecim.malopolskie.straz.gov.pl` (dostęp wyłącznie w sieci służbowej KP PSP Oświęcim).
 - Certyfikaty wewnętrzne TLS umieszczone w `./nginx/certs/`:
   - `fullchain.pem`
   - `privkey.pem` (uprawnienia `chmod 600`)
