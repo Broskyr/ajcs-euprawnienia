@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Edit2, Plus } from 'lucide-react';
+import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { OrganizationalUnit, PaginatedResponse, UserSummary } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -83,6 +83,19 @@ export const OrgStructurePage: React.FC = () => {
     }
   };
 
+  const deleteUnit = async (ou: OrganizationalUnit) => {
+    if (!window.confirm(`Usunąć komórkę "${ou.name}"? Operacja powiedzie się tylko, jeśli nie ma ona powiązanych wniosków.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await apiRequest(`/org-units/${ou.id}/`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nie udało się usunąć komórki.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -98,6 +111,12 @@ export const OrgStructurePage: React.FC = () => {
           </button>
         )}
       </div>
+
+      {error && !modalOpen && (
+        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
@@ -134,10 +153,15 @@ export const OrgStructurePage: React.FC = () => {
                       </span>
                     </td>
                     {isAdmin && (
-                      <td className="table-cell">
-                        <button onClick={() => openEdit(ou)} className="btn-secondary text-xs px-2 py-1" title="Edytuj">
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="table-cell whitespace-nowrap">
+                        <div className="flex gap-1.5">
+                          <button onClick={() => openEdit(ou)} className="btn-secondary text-xs px-2 py-1" title="Edytuj">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button onClick={() => deleteUnit(ou)} className="btn-secondary text-xs px-2 py-1 text-red-600 hover:text-red-700" title="Usuń">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

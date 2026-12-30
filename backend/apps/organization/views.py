@@ -1,4 +1,6 @@
-from rest_framework import viewsets
+from django.db.models import ProtectedError
+from rest_framework import status, viewsets
+from rest_framework.response import Response
 from apps.accounts.permissions import IsSuperAdminOrReadOnly
 from apps.audit.services import log_audit_event
 from .models import OrganizationalUnit
@@ -34,3 +36,28 @@ class OrganizationalUnitViewSet(viewsets.ModelViewSet):
             metadata={"name": obj.name, "short_name": obj.short_name, "is_active": obj.is_active},
             request=self.request,
         )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        name, short_name, obj_id = instance.name, instance.short_name, str(instance.id)
+        try:
+            instance.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": (
+                        "Nie można usunąć komórki organizacyjnej, ponieważ posiada powiązane wnioski "
+                        "lub historię. Zamiast tego dezaktywuj ją w edycji."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        log_audit_event(
+            action="ORG_UNIT_DELETED",
+            actor=request.user,
+            object_type="OrganizationalUnit",
+            object_id=obj_id,
+            metadata={"name": name, "short_name": short_name},
+            request=request,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -131,6 +131,19 @@ export const SystemsPage: React.FC = () => {
     load();
   };
 
+  const deleteSystem = async (sys: SystemCatalog) => {
+    if (!window.confirm(`Usunąć system "${sys.name}"? Operacja powiedzie się tylko, jeśli nie ma on powiązanych wniosków ani wpisów w ewidencji.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await apiRequest(`/systems/${sys.id}/`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nie udało się usunąć systemu.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -146,6 +159,12 @@ export const SystemsPage: React.FC = () => {
           </button>
         )}
       </div>
+
+      {error && !modalOpen && (
+        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
       {loading ? (
         <div className="text-sm text-slate-500 py-8">Ładowanie katalogu systemów...</div>
@@ -163,9 +182,14 @@ export const SystemsPage: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <StatusBadge status={sys.criticality} />
                   {isAdmin && (
-                    <button onClick={() => openEdit(sys)} className="btn-secondary text-xs px-2 py-1" title="Edytuj system">
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
+                    <>
+                      <button onClick={() => openEdit(sys)} className="btn-secondary text-xs px-2 py-1" title="Edytuj system">
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button onClick={() => deleteSystem(sys)} className="btn-secondary text-xs px-2 py-1 text-red-600 hover:text-red-700" title="Usuń system">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

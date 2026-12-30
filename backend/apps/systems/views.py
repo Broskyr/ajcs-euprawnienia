@@ -1,4 +1,6 @@
-from rest_framework import viewsets
+from django.db.models import ProtectedError
+from rest_framework import status, viewsets
+from rest_framework.response import Response
 from apps.accounts.permissions import IsSuperAdminOrReadOnly
 from apps.audit.services import log_audit_event
 from .models import SystemCatalog, SystemRole
@@ -38,6 +40,31 @@ class SystemCatalogViewSet(viewsets.ModelViewSet):
             metadata={"code": obj.code, "name": obj.name, "is_active": obj.is_active},
             request=self.request,
         )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        code, name, obj_id = instance.code, instance.name, str(instance.id)
+        try:
+            instance.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": (
+                        "Nie można usunąć systemu, ponieważ posiada powiązane wnioski "
+                        "lub wpisy w ewidencji uprawnień. Zamiast tego dezaktywuj go w edycji."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        log_audit_event(
+            action="SYSTEM_DELETED",
+            actor=request.user,
+            object_type="SystemCatalog",
+            object_id=obj_id,
+            metadata={"code": code, "name": name},
+            request=request,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SystemRoleViewSet(viewsets.ModelViewSet):
