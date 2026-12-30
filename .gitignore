@@ -16,6 +16,7 @@ frontend/dist/
 # Environment & secrets
 .env
 .env.prod
+scripts/backup.env
 .env.local
 .env.*.local
 *.pem

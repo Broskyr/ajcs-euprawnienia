@@ -54,19 +54,42 @@ curl -k https://localhost/api/v1/health/
 ## 4. Kopie zapasowe i odtwarzanie (NAS)
 
 Skrypty znajdują się w katalogu `scripts/`:
+- `backup.sh` – kopia PostgreSQL (`pg_dump -Fc`), dokumentów PDF (`/app/media`), konfiguracji i certyfikatów (`.env.prod`, `docker-compose.prod.yml`, `nginx/`, `certs/`), `MANIFEST.txt`, `SHA256SUMS`, blokada `flock`, sprawdzanie wolnego miejsca, opcjonalne szyfrowanie GPG AES-256 i `rsync`.
+- `verify_backup.sh` – bezpieczna weryfikacja sum kontrolnych SHA-256, archiwum PDF oraz struktury zrzutu PostgreSQL (bez ingerencji w działający system).
+- `restore.sh` – odtwarzanie z obowiązkową flagą `--confirm` (oraz opcjonalnie `--with-config`).
+- `backup.env.example` – szablon konfiguracji ścieżki NAS, retencji, szyfrowania i logów.
+- `euprawnienia-backup.cron.example` – gotowy harmonogram `/etc/cron.d/euprawnienia`.
 
 ```bash
-chmod +x scripts/backup.sh scripts/restore.sh
+chmod +x scripts/backup.sh scripts/restore.sh scripts/verify_backup.sh
 
-# Ręczna kopia zapasowa (np. bezpośrednio na zamontowany udział NAS):
-./scripts/backup.sh /mnt/nas/euprawnienia-backups
+# 1. Utwórz lokalną konfigurację backupu
+cp scripts/backup.env.example scripts/backup.env
+chmod 600 scripts/backup.env
+# Ustaw BACKUP_ROOT (np. /mnt/nas/euprawnienia-backups) oraz RETENTION_DAYS
 
-# Przykład harmonogramu cron (codziennie o 02:30):
-# 30 2 * * * cd /opt/euprawnienia && ./scripts/backup.sh /mnt/nas/euprawnienia-backups >> /var/log/euprawnienia-backup.log 2>&1
+# 2. (Zalecane) Klucz do szyfrowania archiwum konfiguracji (.env.prod + klucze prywatne)
+openssl rand -base64 32 | sudo tee /root/.euprawnienia-backup.key > /dev/null
+sudo chmod 600 /root/.euprawnienia-backup.key
+# Następnie ustaw w scripts/backup.env:
+# BACKUP_ENCRYPTION_PASSPHRASE_FILE="/root/.euprawnienia-backup.key"
 
-# Odtwarzanie (wymaga jawnej flagi --confirm i weryfikuje SHA256SUMS):
-./scripts/restore.sh /mnt/nas/euprawnienia-backups/euprawnienia_YYYYMMDD_HHMMSS --confirm
+# 3. Ręczne wykonanie i weryfikacja pierwszej kopii
+sudo ./scripts/backup.sh
+sudo ./scripts/verify_backup.sh /mnt/nas/euprawnienia-backups/euprawnienia_YYYYMMDD_HHMMSS
+
+# 4. Instalacja harmonogramu cron (backup codziennie 02:30, weryfikacja w nd 03:30, maile 07:30)
+sudo cp /opt/euprawnienia/scripts/euprawnienia-backup.cron.example /etc/cron.d/euprawnienia
+sudo chmod 644 /etc/cron.d/euprawnienia
+
+# 5. Odtwarzanie (wymaga jawnej flagi --confirm i weryfikuje SHA256SUMS):
+sudo ./scripts/restore.sh /mnt/nas/euprawnienia-backups/euprawnienia_YYYYMMDD_HHMMSS --confirm
+# Z jednoczesnym odtworzeniem konfiguracji i certyfikatów:
+sudo ./scripts/restore.sh /mnt/nas/euprawnienia-backups/euprawnienia_YYYYMMDD_HHMMSS --confirm --with-config
 ```
+
+> [!TIP]
+> Klucz `/root/.euprawnienia-backup.key` przechowuj również w bezpiecznym miejscu poza serwerem `kp-oswiecim-docker` (np. menedżer haseł zespołu IT) – bez niego nie odszyfrujesz archiwum `config_*.tar.gz.gpg` na nowym hoście.
 
 ## 5. Procedura aktualizacji
 

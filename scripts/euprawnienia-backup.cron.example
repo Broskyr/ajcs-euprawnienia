@@ -1,0 +1,18 @@
+# =============================================================================
+# Harmonogram cron dla eUprawnienia (KP PSP Oświęcim – kp-oswiecim-docker)
+# Instalacja:
+#   sudo cp /opt/euprawnienia/scripts/euprawnienia-backup.cron.example /etc/cron.d/euprawnienia
+#   sudo chmod 644 /etc/cron.d/euprawnienia
+# =============================================================================
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+# Codzienna kopia zapasowa o 02:30 (PostgreSQL + PDF + konfiguracja)
+30 2 * * * root /opt/euprawnienia/scripts/backup.sh >> /var/log/euprawnienia-backup.log 2>&1
+
+# Cotygodniowa weryfikacja najnowszej kopii (niedziela o 03:30)
+30 3 * * 0 root LATEST=$(ls -1dt /mnt/nas/euprawnienia-backups/euprawnienia_* 2>/dev/null | head -n 1); [ -n "$LATEST" ] && /opt/euprawnienia/scripts/verify_backup.sh "$LATEST" >> /var/log/euprawnienia-backup.log 2>&1
+
+# Codzienna wysyłka przypomnień e-mail o terminach i dostępach (07:30)
+30 7 * * * root cd /opt/euprawnienia && /usr/bin/docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T backend python manage.py send_deadline_reminders >> /var/log/euprawnienia-reminders.log 2>&1
