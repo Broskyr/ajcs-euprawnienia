@@ -1,16 +1,38 @@
 import os
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from apps.accounts.models import Role, RoleAssignment, User
 from apps.audit.services import log_audit_event
+from apps.core.models import AppSetting
 
 
 class Command(BaseCommand):
-    help = "Bezpiecznie inicjuje awaryjne konto lokalnego administratora (idempotentnie)."
+    help = "Bezpiecznie inicjuje awaryjne konto lokalnego administratora, role RBAC oraz domyślne ustawienia (idempotentnie)."
 
     def handle(self, *args, **options):
         username = os.environ.get("EMERGENCY_ADMIN_USERNAME", "admin.lokalny").strip()
         email = os.environ.get("EMERGENCY_ADMIN_EMAIL", "admin.lokalny@kppsp-oswiecim.local").strip()
         password = os.environ.get("EMERGENCY_ADMIN_PASSWORD", "").strip()
+
+        default_settings = [
+            (
+                "sod_block_same_approver_and_admin",
+                {"enabled": bool(getattr(settings, "SOD_BLOCK_SAME_APPROVER_AND_ADMIN", True))},
+                "Blokuje sytuację, w której ta sama osoba zatwierdza i realizuje tę samą pozycję wniosku.",
+            ),
+            (
+                "session_inactivity_timeout_seconds",
+                {"seconds": int(getattr(settings, "SESSION_INACTIVITY_TIMEOUT_SECONDS", 1800))},
+                "Czas bezczynności sesji przed automatycznym wylogowaniem (sekundy).",
+            ),
+            (
+                "expiring_warning_days",
+                {"days": 30},
+                "Liczba dni przed końcem ważności dostępu, kiedy oznaczany jest jako wygasający.",
+            ),
+        ]
+        for key, val, desc in default_settings:
+            AppSetting.objects.get_or_create(key=key, defaults={"value": val, "description": desc})
 
         descriptions = {
             Role.CODE_SUPERADMIN: "Pełne zarządzanie aplikacją, katalogami i ustawieniami.",
@@ -29,7 +51,9 @@ class Command(BaseCommand):
         role = roles[Role.CODE_SUPERADMIN]
 
         if User.objects.filter(username=username).exists():
-            self.stdout.write(f"[init_emergency_admin] Konto '{username}' już istnieje (wszystkie role RBAC zweryfikowane).")
+            self.stdout.write(
+                f"[init_emergency_admin] Konto '{username}' już istnieje (role RBAC i domyślne ustawienia zweryfikowane)."
+            )
             return
 
         if not password:
