@@ -1,0 +1,427 @@
+import ssl
+import uuid
+from datetime import timedelta
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import ADIdentity, Role, RoleAssignment, User
+from apps.audit.services import log_audit_event
+from apps.core.models import Notification
+from apps.entitlements.models import Entitlement
+from apps.organization.models import OrganizationalUnit
+from .models import ADGroupMapping, SyncHistory
+
+AD_USER_ATTRIBUTES = [
+    "objectGUID",
+    "sAMAccountName",
+    "userPrincipalName",
+    "displayName",
+    "givenName",
+    "sn",
+    "mail",
+    "department",
+    "title",
+    "manager",
+    "distinguishedName",
+    "userAccountControl",
+    "memberOf",
+    "whenChanged",
+]
+
+
+def _is_uac_enabled(uac_value) -> bool:
+    """Flaga ADS_UF_ACCOUNTDISABLE (0x0002) oznacza konto wyłączone."""
+    try:
+        uac_int = int(uac_value)
+        return (uac_int & 0x0002) == 0
+    except (TypeError, ValueError):
+        return True
+
+
+def _normalize_guid(raw_guid) -> str:
+    if isinstance(raw_guid, bytes):
+        try:
+            return str(uuid.UUID(bytes_le=raw_guid))
+        except ValueError:
+            return raw_guid.hex()
+    return str(raw_guid).strip("{}").lower()
+
+
+def _create_ldap_connection():
+    """
+    Tworzy połączenie LDAPS z weryfikacją certyfikatu serwera.
+    Poświadczenia konta technicznego pobierane są wyłącznie ze zmiennych środowiskowych.
+    """
+    import ldap3
+
+    if not settings.AD_SERVER_URI:
+        raise ValueError("Brak konfiguracji AD_SERVER_URI w zmiennych środowiskowych.")
+    if not settings.AD_SERVER_URI.lower().startswith("ldaps://"):
+        raise ValueError("Ze względów bezpieczeństwa wymagany jest protokół LDAPS (ldaps://).")
+
+    tls_kwargs = {"validate": ssl.CERT_REQUIRED if settings.AD_VERIFY_TLS else ssl.CERT_NONE}
+    if settings.AD_CA_CERT_PATH:
+        tls_kwargs["ca_certs_file"] = settings.AD_CA_CERT_PATH
+    tls = ldap3.Tls(**tls_kwargs)
+
+    server = ldap3.Server(settings.AD_SERVER_URI, use_ssl=True, tls=tls, connect_timeout=10)
+    conn = ldap3.Connection(
+        server,
+        user=settings.AD_BIND_DN or None,
+        password=settings.AD_BIND_PASSWORD or None,
+        auto_bind=True,
+        receive_timeout=15,
+    )
+    return conn
+
+
+def get_ad_config_status() -> dict:
+    return {
+        "enabled": bool(settings.AD_ENABLED),
+        "demo_simulation_available": bool(settings.DEMO_MODE and settings.ENVIRONMENT == "development"),
+        "server_uri": settings.AD_SERVER_URI or "(nie skonfigurowano)",
+        "base_dn": settings.AD_BASE_DN or "(nie skonfigurowano)",
+        "source_domain": settings.AD_SOURCE_DOMAIN,
+        "allowed_ous": settings.AD_ALLOWED_OUS,
+        "verify_tls": bool(settings.AD_VERIFY_TLS),
+        "has_ca_cert": bool(settings.AD_CA_CERT_PATH),
+        "has_bind_credentials": bool(settings.AD_BIND_DN and settings.AD_BIND_PASSWORD),
+        "sync_interval_minutes": settings.AD_SYNC_INTERVAL_MINUTES,
+    }
+
+
+def test_ad_connection(actor=None, request=None) -> dict:
+    if not settings.AD_ENABLED:
+        if settings.DEMO_MODE and settings.ENVIRONMENT == "development":
+            return {
+                "ok": True,
+                "mode": "AD_DEMO_SIM",
+                "message": "Tryb demonstracyjny (dev): symulacja połączenia LDAPS zakończona pomyślnie. Produkcyjne AD nie jest włączone (AD_ENABLED=false).",
+            }
+        return {
+            "ok": False,
+            "mode": "AD_LDAPS",
+            "message": "Integracja z Active Directory jest wyłączona (AD_ENABLED=false).",
+        }
+
+    try:
+        conn = _create_ldap_connection()
+        who = conn.extend.standard.who_am_i()
+        conn.unbind()
+        log_audit_event(
+            action="AD_CONNECTION_TEST",
+            actor=actor,
+            object_type="ActiveDirectory",
+            result="SUCCESS",
+            metadata={"server_uri": settings.AD_SERVER_URI, "who_am_i": str(who)},
+            request=request,
+        )
+        return {
+            "ok": True,
+            "mode": "AD_LDAPS",
+            "message": f"Połączenie LDAPS zweryfikowane pomyślnie ({settings.AD_SERVER_URI}).",
+        }
+    except Exception as exc:
+        log_audit_event(
+            action="AD_CONNECTION_TEST",
+            actor=actor,
+            object_type="ActiveDirectory",
+            result="FAILURE",
+            metadata={"server_uri": settings.AD_SERVER_URI, "error": str(exc)},
+            request=request,
+        )
+        return {"ok": False, "mode": "AD_LDAPS", "message": f"Błąd połączenia LDAPS: {exc}"}
+
+
+def _alert_admins_about_disabled_user(user: User, reason: str):
+    superadmins = User.objects.filter(
+        role_assignments__role__code=Role.CODE_SUPERADMIN,
+        role_assignments__is_active=True,
+        is_active=True,
+    ).distinct()
+    active_ents = Entitlement.objects.filter(user=user).exclude(status=Entitlement.STATUS_REVOKED)
+    count = active_ents.count()
+    if count:
+        active_ents.update(needs_verification=True, status=Entitlement.STATUS_TO_VERIFY)
+    for admin in superadmins:
+        Notification.objects.create(
+            recipient=admin,
+            event_type="AD_ACCOUNT_DISABLED",
+            title=f"Konto AD wyłączone: {user.get_full_display_name()}",
+            message=f"{reason}. Liczba nieodebranych dostępów do weryfikacji: {count}. Historia została zachowana.",
+            target_url="/entitlements?status=TO_VERIFY",
+        )
+
+
+def _map_ou_by_dn(dn: str):
+    dn_lower = (dn or "").lower()
+    for ou in OrganizationalUnit.objects.filter(is_active=True).exclude(ad_ou_dn=""):
+        if ou.ad_ou_dn.lower() in dn_lower:
+            return ou
+    return None
+
+
+def _apply_group_mappings(user: User, member_of: list[str]):
+    if not member_of:
+        return
+    member_lower = {g.lower() for g in member_of}
+    for mapping in ADGroupMapping.objects.filter(is_active=True).select_related("role"):
+        if mapping.ad_group_dn.lower() in member_lower:
+            RoleAssignment.objects.get_or_create(
+                user=user,
+                role=mapping.role,
+                org_unit=mapping.org_unit,
+                system=mapping.system,
+                defaults={"is_active": True},
+            )
+
+
+def _process_ad_entry(entry_dict: dict, source_domain: str) -> str:
+    """
+    Przetwarza pojedynczy rekord z AD.
+    Zwraca: 'created' | 'updated' | 'disabled' | 'skipped'.
+    Nigdy nie usuwa historii ani ewidencji uprawnień!
+    """
+    raw_guid = entry_dict.get("objectGUID")
+    sam = (entry_dict.get("sAMAccountName") or "").strip()
+    if not raw_guid or not sam:
+        return "skipped"
+
+    guid = _normalize_guid(raw_guid)
+    upn = (entry_dict.get("userPrincipalName") or "").strip()
+    dn = (entry_dict.get("distinguishedName") or "").strip()
+    display = (entry_dict.get("displayName") or "").strip()
+    given = (entry_dict.get("givenName") or "").strip()
+    sn = (entry_dict.get("sn") or "").strip()
+    mail = (entry_dict.get("mail") or "").strip()
+    dept = (entry_dict.get("department") or "").strip()
+    title = (entry_dict.get("title") or "").strip()
+    manager_dn = (entry_dict.get("manager") or "").strip()
+    enabled = _is_uac_enabled(entry_dict.get("userAccountControl", 512))
+    member_of = entry_dict.get("memberOf") or []
+    if isinstance(member_of, str):
+        member_of = [member_of]
+
+    mapped_ou = _map_ou_by_dn(dn)
+    now = timezone.now()
+
+    with transaction.atomic():
+        identity = ADIdentity.objects.select_related("user").filter(
+            source_domain=source_domain, object_guid=guid
+        ).first()
+
+        if identity:
+            user = identity.user
+            was_active = user.is_active
+            user.first_name = given or user.first_name
+            user.last_name = sn or user.last_name
+            user.display_name = display or user.display_name
+            user.email = mail or user.email
+            user.position = title or user.position
+            if mapped_ou and not user.org_unit_id:
+                user.org_unit = mapped_ou
+            user.is_active = enabled
+            user.is_ad_user = True
+            user.save()
+
+            identity.sam_account_name = sam
+            identity.user_principal_name = upn
+            identity.distinguished_name = dn
+            identity.department = dept
+            identity.manager_dn = manager_dn
+            identity.ad_enabled = enabled
+            identity.last_synced_at = now
+            identity.save()
+
+            _apply_group_mappings(user, member_of)
+
+            if was_active and not enabled:
+                _alert_admins_about_disabled_user(
+                    user, f"Konto domenowe {sam} zostało wyłączone w AD ({source_domain})"
+                )
+                return "disabled"
+            return "updated"
+
+        # Nowy użytkownik z AD (nie zapisujemy hasła domenowego!)
+        user = User.objects.filter(username=sam).first()
+        is_new = user is None
+        if is_new:
+            user = User(
+                username=sam,
+                first_name=given,
+                last_name=sn,
+                display_name=display or f"{given} {sn}".strip() or sam,
+                email=mail,
+                position=title,
+                org_unit=mapped_ou,
+                is_active=enabled,
+                is_ad_user=True,
+                is_demo_user=False,
+            )
+            user.set_unusable_password()
+            user.save()
+            default_role = Role.objects.filter(code=Role.CODE_USER).first()
+            if default_role:
+                RoleAssignment.objects.get_or_create(user=user, role=default_role)
+        else:
+            user.is_ad_user = True
+            user.is_active = enabled
+            user.save(update_fields=["is_ad_user", "is_active"])
+
+        ADIdentity.objects.create(
+            user=user,
+            source_domain=source_domain,
+            object_guid=guid,
+            sam_account_name=sam,
+            user_principal_name=upn,
+            distinguished_name=dn,
+            department=dept,
+            manager_dn=manager_dn,
+            ad_enabled=enabled,
+            last_synced_at=now,
+        )
+        _apply_group_mappings(user, member_of)
+        if not enabled:
+            _alert_admins_about_disabled_user(
+                user, f"Zaimportowane konto {sam} jest wyłączone w AD"
+            )
+            return "disabled"
+        return "created" if is_new else "updated"
+
+
+def run_ad_sync(*, actor=None, mode: str = "FULL", request=None) -> SyncHistory:
+    """
+    Wykonuje synchronizację użytkowników z Active Directory (LDAPS) lub
+    bezpieczną symulację w środowisku deweloperskim.
+    Błąd synchronizacji nigdy nie usuwa istniejących użytkowników!
+    """
+    use_demo_sim = (not settings.AD_ENABLED) and settings.DEMO_MODE and settings.ENVIRONMENT == "development"
+    source = "AD_DEMO_SIM" if use_demo_sim else "AD_LDAPS"
+
+    sync = SyncHistory.objects.create(
+        source=source,
+        sync_mode=mode,
+        status="RUNNING",
+        triggered_by=actor,
+    )
+
+    try:
+        entries: list[dict] = []
+        if use_demo_sim:
+            # Fikcyjne dane testowe wyłącznie do demonstracji działania synchronizacji w dev
+            entries = [
+                {
+                    "objectGUID": "11111111-2222-3333-4444-555555555501",
+                    "sAMAccountName": "tomasz.nowicki.ad",
+                    "userPrincipalName": "tomasz.nowicki.ad@demo.local",
+                    "displayName": "Tomasz Nowicki (AD demo)",
+                    "givenName": "Tomasz",
+                    "sn": "Nowicki",
+                    "mail": "tomasz.nowicki@demo.kppsp-oswiecim.local",
+                    "department": "JRG Oświęcim",
+                    "title": "Starszy ratownik",
+                    "distinguishedName": "CN=Tomasz Nowicki,OU=JRG,OU=KP-Oswiecim,DC=demo,DC=local",
+                    "userAccountControl": 512,  # aktywne
+                    "memberOf": [],
+                },
+                {
+                    "objectGUID": "11111111-2222-3333-4444-555555555502",
+                    "sAMAccountName": "piotr.kaminski",
+                    "userPrincipalName": "piotr.kaminski@demo.local",
+                    "displayName": "Piotr Kamiński",
+                    "givenName": "Piotr",
+                    "sn": "Kamiński",
+                    "mail": "piotr.kaminski@demo.kppsp-oswiecim.local",
+                    "department": "Wydział Kwatermistrzowsko-Techniczny",
+                    "title": "Były pracownik administracyjny",
+                    "distinguishedName": "CN=Piotr Kaminski,OU=Kwatermistrzowski,OU=KP-Oswiecim,DC=demo,DC=local",
+                    "userAccountControl": 514,  # wyłączone (512 + 2)
+                    "memberOf": [],
+                },
+            ]
+        else:
+            if not settings.AD_ENABLED:
+                raise RuntimeError("Integracja Active Directory jest wyłączona (AD_ENABLED=false).")
+            conn = _create_ldap_connection()
+            search_bases = settings.AD_ALLOWED_OUS or [settings.AD_BASE_DN]
+            ldap_filter = "(&(objectCategory=person)(objectClass=user))"
+            if mode == "INCREMENTAL":
+                last_ok = (
+                    SyncHistory.objects.filter(source="AD_LDAPS", status__in=["SUCCESS", "PARTIAL"])
+                    .order_by("-finished_at")
+                    .first()
+                )
+                if last_ok and last_ok.finished_at:
+                    ts = (last_ok.finished_at - timedelta(minutes=5)).strftime("%Y%m%d%H%M%S.0Z")
+                    ldap_filter = f"(&(objectCategory=person)(objectClass=user)(whenChanged>={ts}))"
+
+            for base_dn in search_bases:
+                conn.search(
+                    search_base=base_dn,
+                    search_filter=ldap_filter,
+                    attributes=AD_USER_ATTRIBUTES,
+                    paged_size=500,
+                )
+                for e in conn.entries:
+                    d = {}
+                    for attr in AD_USER_ATTRIBUTES:
+                        if attr in e:
+                            val = e[attr].value
+                            d[attr] = val
+                    entries.append(d)
+            conn.unbind()
+
+        created = updated = disabled = errors = 0
+        for ent in entries:
+            try:
+                res = _process_ad_entry(ent, settings.AD_SOURCE_DOMAIN)
+                if res == "created":
+                    created += 1
+                elif res == "updated":
+                    updated += 1
+                elif res == "disabled":
+                    disabled += 1
+            except Exception:
+                errors += 1
+
+        sync.created_count = created
+        sync.updated_count = updated
+        sync.disabled_count = disabled
+        sync.error_count = errors
+        sync.status = "PARTIAL" if errors else "SUCCESS"
+        sync.summary = {
+            "processed": len(entries),
+            "created": created,
+            "updated": updated,
+            "disabled": disabled,
+            "errors": errors,
+        }
+        sync.finished_at = timezone.now()
+        sync.save()
+
+        log_audit_event(
+            action="AD_SYNC_COMPLETED",
+            actor=actor,
+            object_type="SyncHistory",
+            object_id=str(sync.id),
+            result="SUCCESS" if not errors else "FAILURE",
+            metadata={"source": source, "mode": mode, **sync.summary},
+            request=request,
+        )
+    except Exception as exc:
+        sync.status = "FAILED"
+        sync.error_message = str(exc)
+        sync.finished_at = timezone.now()
+        sync.save()
+        log_audit_event(
+            action="AD_SYNC_FAILED",
+            actor=actor,
+            object_type="SyncHistory",
+            object_id=str(sync.id),
+            result="FAILURE",
+            metadata={"source": source, "mode": mode, "error": str(exc)},
+            request=request,
+        )
+
+    return sync

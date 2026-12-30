@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+*.sqlite3
+
+# Node
+node_modules/
+frontend/dist/
+.vite/
+
+# Environment & secrets
+.env
+.env.prod
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+certs/
+nginx/certs/
+backups/
+
+# Runtime data
+media/
+backend/media/
+backend/staticfiles/
+logs/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
