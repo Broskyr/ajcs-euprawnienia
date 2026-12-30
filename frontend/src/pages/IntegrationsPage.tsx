@@ -226,7 +226,7 @@ export const IntegrationsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Integracje i import danych (Etap 2)</h1>
+        <h1 className="text-2xl font-bold">Integracje i import danych</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Active Directory (LDAPS), powiadomienia e-mail (SMTP) oraz importer arkuszy XLSX/CSV z trybem próbnym.
         </p>

@@ -59,7 +59,7 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <div className="text-xs text-slate-400">
-          Dostęp produkcyjny wyłącznie w sieci służbowej • Wersja Etap 1 (MVP)
+          Dostęp wyłącznie w sieci służbowej • Wersja 1.0 • KP PSP Oświęcim
         </div>
       </div>
 

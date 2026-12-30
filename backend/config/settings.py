@@ -219,7 +219,7 @@ SPECTACULAR_SETTINGS = {
         "Elektroniczny system zarządzania uprawnieniami do systemów informatycznych "
         "w Komendzie Powiatowej Państwowej Straży Pożarnej w Oświęcimiu."
     ),
-    "VERSION": "1.0.0-mvp",
+    "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
