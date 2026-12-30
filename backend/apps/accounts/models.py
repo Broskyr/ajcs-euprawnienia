@@ -24,10 +24,12 @@ class User(AbstractUser):
         ordering = ["last_name", "first_name", "username"]
 
     def get_full_display_name(self) -> str:
+        full = f"{self.first_name} {self.last_name}".strip()
+        if full:
+            return full
         if self.display_name:
             return self.display_name
-        full = f"{self.first_name} {self.last_name}".strip()
-        return full or self.username
+        return self.username
 
     def __str__(self):
         return self.get_full_display_name()

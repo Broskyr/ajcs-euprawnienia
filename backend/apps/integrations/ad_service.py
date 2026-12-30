@@ -379,6 +379,8 @@ def _process_ad_entry(entry_dict: dict, source_domain: str) -> str:
     if isinstance(member_of, str):
         member_of = [member_of]
 
+    full_name = f"{given} {sn}".strip()
+    computed_display = full_name or display or sam
     mapped_ou = _map_ou_by_dn(dn)
     now = timezone.now()
 
@@ -392,7 +394,8 @@ def _process_ad_entry(entry_dict: dict, source_domain: str) -> str:
             was_active = user.is_active
             user.first_name = given or user.first_name
             user.last_name = sn or user.last_name
-            user.display_name = display or user.display_name
+            existing_full = f"{user.first_name} {user.last_name}".strip()
+            user.display_name = existing_full or display or user.display_name
             user.email = mail or user.email
             user.position = title or user.position
             if mapped_ou and not user.org_unit_id:
@@ -427,7 +430,7 @@ def _process_ad_entry(entry_dict: dict, source_domain: str) -> str:
                 username=sam,
                 first_name=given,
                 last_name=sn,
-                display_name=display or f"{given} {sn}".strip() or sam,
+                display_name=computed_display,
                 email=mail,
                 position=title,
                 org_unit=mapped_ou,
